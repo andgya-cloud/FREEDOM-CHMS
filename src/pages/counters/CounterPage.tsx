@@ -3,11 +3,11 @@ import { useParams } from 'react-router-dom';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
 import { cleanCount } from '../../../functions/src/shared/attendance';
-import { COUNTER_INFO, type CounterJob } from '../../../functions/src/shared/counters';
+import { clockTime, COUNTER_INFO, type CounterJob } from '../../../functions/src/shared/counters';
 import './counters.css';
 
-type Service = { name: string; count: number; done: boolean };
-type Info = { church: string; job: CounterJob; person: string; today: string; services: Service[] };
+type Service = { name: string; count: number; done: boolean; lockAt?: number | null; block?: string };
+type Info = { church: string; job: CounterJob; person: string; today: string; now?: number; services: Service[] };
 type Pending = { add: number; set: number | null };
 
 const call = <R,>(data: Record<string, unknown>) => httpsCallable<typeof data, R>(functions, 'serviceCounters', { timeout: 30_000 })(data).then((r) => r.data);
@@ -52,7 +52,10 @@ export function CounterPage() {
   const key = info && service ? keyOf(token, info.today, service) : '';
   useEffect(() => { if (key) setPending(readPending(key)); setFinished(!!info?.services.find((s) => s.name === service)?.done); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const saved = info?.services.find((s) => s.name === service)?.count ?? 0;
+  const current = info?.services.find((s) => s.name === service);
+  // Locked 10 minutes after Finished, or keyed in by someone else (Andy, 2026-11-29, 6A 9A).
+  const closed = !!current?.block;
+  const saved = current?.count ?? 0;
   const shown = Math.max(0, (pending.set ?? saved) + pending.add);
 
   // Send what is kept on the phone; on failure keep it and try again.
@@ -77,12 +80,14 @@ export function CounterPage() {
     } catch (e) {
       sending.current = false;
       const code = (e as { code?: string }).code ?? '';
+      // Locked, or keyed in by someone else (Andy, 2026-11-29): drop what is kept and show the saved number.
+      if ((e as { details?: { locked?: boolean } }).details?.locked) { writePending(key, { add: 0, set: null }); setPending({ add: 0, set: null }); setWaiting(false); void load(); return; }
       if (/not-found|failed-precondition/.test(code)) { setError((e as { message?: string }).message || 'This link is not working.'); return; }
       setWaiting(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => void flush(), 5000);
     }
-  }, [key, orgId, token, service]);
+  }, [key, orgId, token, service, load]);
 
   useEffect(() => {
     const online = () => void flush();
@@ -120,8 +125,11 @@ export function CounterPage() {
     try {
       await call({ action: 'finish', orgId, token, service });
       setFinished(true);
-      setInfo((i) => (i ? { ...i, services: i.services.map((s) => (s.name === service ? { ...s, done: true } : s)) } : i));
-    } catch { setWaiting(true); }
+      void load();
+    } catch (e) {
+      if ((e as { details?: { locked?: boolean } }).details?.locked) void load();
+      else setWaiting(true);
+    }
   };
 
   if (error) return <div className="center-card welcome-card"><h1>Counting</h1><p>{error}</p></div>;
@@ -150,6 +158,7 @@ export function CounterPage() {
           <p className="ctr-job">{job.emoji} {job.label}</p>
           <p className="ctr-hint muted">{job.hint}</p>
           <div className="ctr-number" aria-live="polite">{shown}</div>
+          {closed ? <div className="ctr-done">{current?.block}</div> : <>
           <PlusMinus label={job.label} onPlus={plus} onMinus={minus} canMinus={shown > 0} />
           {typing === null ? (
             <button type="button" className="btn" onClick={() => setTyping(String(shown))}>Type the number</button>
@@ -167,8 +176,9 @@ export function CounterPage() {
               : pending.add || pending.set !== null ? 'Saving…' : 'Saved ✓'}
           </p>
           {finished
-            ? <div className="ctr-done">Thank you! The office has your number ✓<br /><small>You can still fix it today.</small></div>
+            ? <div className="ctr-done">Thank you! The office has your number ✓<br /><small>{current?.lockAt ? `You can still fix it until ${clockTime(current.lockAt)}.` : 'You can still fix it for 10 minutes.'}</small></div>
             : <button type="button" className="btn btn-primary" onClick={() => void finish()}>I've finished counting</button>}
+          </>}
         </>
       )}
     </div>

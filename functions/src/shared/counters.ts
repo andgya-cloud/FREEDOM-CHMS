@@ -1,4 +1,5 @@
 import { eventIdFor, serviceName, type Headcounts } from './attendance.js';
+import { canAccessOrg, limitedCan, type LimitedProfile } from './permissions.js';
 
 /**
  * Phone counters (Andy, 2026-11-23, 1A-10A): each Sunday number has one person, who counts it on their own phone
@@ -27,12 +28,18 @@ export interface CounterJobDoc {
   active: boolean;
 }
 
+/**
+ * Who entered one number on one service. owner is 'link' for the phone counter's link, or 'uid:<uid>' for someone
+ * who keys it in signed in (Andy, 2026-11-29). firstAt and lockAt are milliseconds.
+ */
+export interface CountEntry { person: string; done: boolean; owner?: string; firstAt?: number; lockAt?: number }
+
 /** Who counted what on one service (organizations/{org}/serviceCounts/{eventId}); "done" once they press Finished. */
 export interface ServiceCountDoc {
   eventId: string;
   date: string;
   name: string;
-  by: Partial<Record<CounterJob | 'youth', { person: string; done: boolean }>>;
+  by: Partial<Record<CounterJob | 'youth', CountEntry>>;
   emailed?: boolean;
 }
 
@@ -94,4 +101,47 @@ export function waPhone(phone: string): string {
   if (/^254[17]\d{8}$/.test(d)) return d;
   if (/^[17]\d{8}$/.test(d)) return `254${d}`;
   return d.length >= 10 ? d : '';
+}
+
+/**
+ * Keying in Sunday numbers (Andy, 2026-11-29, 1A 2A 3B 4A-10A): people Andy or Doreen tick type the numbers they are
+ * given (Diana all six) on today's services. Each number locks 10 minutes after it is first saved (4A); after that
+ * only Andy or Doreen change it, on the Sunday page. The first person to enter a number keeps it (6A). The phone
+ * counter links lock the same way, 10 minutes after the counter presses Finished (9A), so counting through a
+ * service with + still works.
+ */
+export const KEY_IN_MINUTES = 10;
+export const LOCK_MS = KEY_IN_MINUTES * 60 * 1000;
+export const LINK_OWNER = 'link';
+
+export function cleanKeyInJobs(v: unknown): CounterJob[] {
+  const list = Array.isArray(v) ? v : [];
+  return COUNTER_JOBS.filter((j) => list.includes(j));
+}
+
+/** The numbers this person may key in at this church: none unless they reach it (church on the account or the Sunday tick). */
+export function keyInJobsAt(profile: (LimitedProfile & { keyInJobs?: readonly string[] }) | null | undefined, orgId: string): CounterJob[] {
+  if (!profile?.active || !orgId) return [];
+  if (!canAccessOrg(profile, orgId) && !limitedCan(profile, orgId, 'sunday')) return [];
+  return cleanKeyInJobs(profile.keyInJobs);
+}
+
+export type KeyInBlock = { kind: 'taken'; person: string; at: number | null } | { kind: 'locked'; at: number };
+
+/** Whether `owner` may change this number now. An entry without an owner came from the phone link (before 2026-11-29). */
+export function keyInBlock(entry: CountEntry | undefined, owner: string, now: number): KeyInBlock | null {
+  if (!entry) return null;
+  const who = entry.owner ?? LINK_OWNER;
+  if (who !== owner) return { kind: 'taken', person: entry.person, at: entry.firstAt ?? null };
+  if (entry.lockAt && now >= entry.lockAt) return { kind: 'locked', at: entry.lockAt };
+  return null;
+}
+
+/** "10:42" in Nairobi time. */
+export const clockTime = (ms: number, timeZone = 'Africa/Nairobi') =>
+  new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone });
+
+export function blockMessage(b: KeyInBlock, label: string): string {
+  if (b.kind === 'taken') return `${label}: ${b.person} has already entered this number${b.at ? ` at ${clockTime(b.at)}` : ''}.`;
+  return `${label} locked at ${clockTime(b.at)}. To change it, please ask Mr Andrew or Doreen.`;
 }

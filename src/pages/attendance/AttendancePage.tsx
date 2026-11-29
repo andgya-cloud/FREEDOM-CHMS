@@ -1,3 +1,4 @@
+import { KeyInCard } from '../counters/KeyInCard';
 import { useSchool } from '../../state/useSchool';
 import { AdiaDate } from '../../components/AdiaDate';
 import { useAllExamSheets, useExamAccess, useExamCohorts, useMyExamSheets, type ExamSheetRow } from '../../state/useExams';
@@ -325,6 +326,7 @@ function SundayPage({ org, date, setDate, today, todays, events, loading, canRec
       {canRecord && (
         <ServiceDayCard org={org} date={date} time={time} setTime={setTime} todays={todays} events={events} onCheckIn={open} onName={setChosen} />
       )}
+      {date === today && <KeyInCard orgId={org.id} />}
       {setsCounters && <PhoneCountersCard orgId={org.id} />}
       <SundayCard org={org} onSundayPage pick={pick} />
       <FirstTimersCard org={org} />

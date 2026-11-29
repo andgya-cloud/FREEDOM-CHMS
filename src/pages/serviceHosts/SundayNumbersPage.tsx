@@ -5,6 +5,7 @@ import { useJobChurch } from '../../lib/serviceHosts';
 import { HEADCOUNT_LABELS, type HeadcountKey } from '../../../functions/src/shared/attendance';
 import { formatDateKey } from '../../../functions/src/shared/datetime';
 import { PoweredBy } from '../../components/PoweredBy';
+import { KeyInCard } from '../counters/KeyInCard';
 
 interface Service { id: string; date: string; name: string; counts: Partial<Record<HeadcountKey, number>>; people: string[] }
 
@@ -31,6 +32,7 @@ export function SundayNumbersPage() {
   return (
     <div className="page narrow">
       <h1>Sunday numbers</h1>
+      <KeyInCard orgId={church.id} />
       <p className="muted">{church.name}: the last eight weeks. To change a number, ask Mr Andrew.</p>
       {error && <p className="notice notice-warn">{error}</p>}
       {!services && !error && <p className="muted">Loading…</p>}

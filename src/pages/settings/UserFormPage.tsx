@@ -1,3 +1,4 @@
+import { COUNTER_INFO, COUNTER_JOBS } from '../../../functions/src/shared/counters';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { formatPhone, isPhoneLogin, normalizePhone, phoneLoginEmail, phoneOfLogin } from '../../../functions/src/shared/phone';
@@ -30,6 +31,8 @@ interface FormState {
   extraPermissions: string[];
   /** "Freedom Church, limited" jobs (Andy, 2026-11-26): hosts, sunday, prayer. */
   limitedCan: string[];
+  /** The Sunday numbers they key in (Andy, 2026-11-29, 3B). */
+  keyInJobs: string[];
   password: string;
   active: boolean;
   pettyTitle: string;
@@ -60,7 +63,7 @@ const ROLE_HINTS: Record<string, string> = {
   helper: ': Freedom Hope Centre only: says when they arrive, marks the children\'s and club registers with big buttons, and sees nothing else',
 };
 
-const EMPTY: FormState = { displayName: '', email: '', roleId: 'admin', allOrgs: false, orgIds: [], extraPermissions: [], limitedCan: [], password: '', active: true, pettyTitle: '', phone: '', departments: [], legacyClasses: [], inventory: [], hopeClasses: [], ssClass: '' };
+const EMPTY: FormState = { displayName: '', email: '', roleId: 'admin', allOrgs: false, orgIds: [], extraPermissions: [], limitedCan: [], keyInJobs: [], password: '', active: true, pettyTitle: '', phone: '', departments: [], legacyClasses: [], inventory: [], hopeClasses: [], ssClass: '' };
 
 export function UserFormPage() {
   const { uid } = useParams();
@@ -101,7 +104,7 @@ export function UserFormPage() {
       if (u) {
         setForm({
           displayName: u.displayName, email: u.email, roleId: u.roleId, allOrgs: u.allOrgs, orgIds: u.orgIds ?? [],
-          extraPermissions: [...new Set((u.extraPermissions ?? []).map((x: string) => (x === 'pettycash.check' ? 'pettycash.approve' : x)))], limitedCan: u.limitedCan ?? [], password: '', active: u.active, pettyTitle: u.pettyTitle ?? '', phone: formatPhone(u.phone) || '', departments: u.trainerCourseIds ?? [], legacyClasses: u.trainerCourseIds ? [] : u.registerClasses ?? [], inventory: u.inventoryCourseIds ?? [], hopeClasses: u.hopeClassIds ?? [], ssClass: u.ssClassId ?? '',
+          extraPermissions: [...new Set((u.extraPermissions ?? []).map((x: string) => (x === 'pettycash.check' ? 'pettycash.approve' : x)))], limitedCan: u.limitedCan ?? [], keyInJobs: u.keyInJobs ?? [], password: '', active: u.active, pettyTitle: u.pettyTitle ?? '', phone: formatPhone(u.phone) || '', departments: u.trainerCourseIds ?? [], legacyClasses: u.trainerCourseIds ? [] : u.registerClasses ?? [], inventory: u.inventoryCourseIds ?? [], hopeClasses: u.hopeClassIds ?? [], ssClass: u.ssClassId ?? '',
         });
       }
       setLoaded(true);
@@ -131,6 +134,9 @@ export function UserFormPage() {
   // "Freedom Church, limited" (Andy, 2026-11-26): for someone whose own work is elsewhere; set by Andy or Doreen.
   const keeper = canKeepAccounts(me);
   const limitedShown = keeper && !teamOnly && !form.allOrgs && !form.orgIds.some((id) => organizations.find((o) => o.id === id)?.type === 'church_campus');
+  // Key in Sunday numbers (Andy, 2026-11-29): for someone who reaches the church, fully or with the Sunday tick.
+  const keyInShown = keeper && !teamOnly && (form.allOrgs || form.orgIds.some((id) => organizations.find((o) => o.id === id)?.type === 'church_campus') || (limitedShown && form.limitedCan.includes('sunday')));
+  const toggleKeyIn = (j: string) => setForm((f) => ({ ...f, keyInJobs: f.keyInJobs.includes(j) ? f.keyInJobs.filter((x) => x !== j) : [...f.keyInJobs, j] }));
   const toggleLimited = (t: string) => setForm((f) => ({ ...f, limitedCan: f.limitedCan.includes(t) ? f.limitedCan.filter((x) => x !== t) : [...f.limitedCan, t] }));
   const toggle = (k: 'orgIds' | 'extraPermissions', v: string) =>
     setForm((f) => ({ ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v] }));
@@ -163,7 +169,7 @@ export function UserFormPage() {
           hopeClasses: form.roleId === HELPER_ROLE_ID || form.roleId === TEACHER_ROLE_ID ? form.hopeClasses : [],
           ...(form.roleId === 'ssteacher' ? { ssClass: form.ssClass } : {}),
           // Only Mr Andrew or Doreen change these; the server checks too.
-          ...(keeper ? { limitedCan: limitedShown ? form.limitedCan : [] } : {}),
+          ...(keeper ? { limitedCan: limitedShown ? form.limitedCan : [], keyInJobs: keyInShown ? form.keyInJobs : [] } : {}),
         };
       if (isNew) {
         // No email? Their WhatsApp number becomes the sign-in (Andy, 2026-11-23); they sign in with the password alone.
@@ -293,6 +299,19 @@ export function UserFormPage() {
                   <span>{LIMITED_LABELS[t]}</span>
                 </label>
               ))}
+            </fieldset>}
+            {keyInShown && <fieldset className="field">
+              <legend>Key in Sunday numbers</legend>
+              <p className="hint">The numbers they type in on Sunday. Each one locks 10 minutes after they save it, and you get an email. Only Mr Andrew or Doreen can set this.</p>
+              {COUNTER_JOBS.map((j) => (
+                <label key={j} className="check">
+                  <input type="checkbox" checked={form.keyInJobs.includes(j)} onChange={() => toggleKeyIn(j)} />
+                  <span>{COUNTER_INFO[j].label}</span>
+                </label>
+              ))}
+              <button type="button" className="btn btn-quiet align-start" onClick={() => set('keyInJobs', form.keyInJobs.length === COUNTER_JOBS.length ? [] : [...COUNTER_JOBS])}>
+                {form.keyInJobs.length === COUNTER_JOBS.length ? 'Untick all' : 'Tick all six'}
+              </button>
             </fieldset>}
           </>
         )}

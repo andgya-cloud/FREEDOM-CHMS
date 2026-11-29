@@ -1,3 +1,4 @@
+import { cleanKeyInJobs, type CounterJob } from './shared/counters.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, auth, FieldValue, requireCaller, requireString, requireStringArray, writeAudit, type UserProfile } from './common.js';
 import { DEFAULT_ROLES, HELPER_ROLE_ID, TEACHER_ROLE_ID, SS_TEACHER_ROLE, REVIEWER_ROLE_ID, isDirectorProfile, TEAM_ROLE_ID, TRAINER_ROLE_ID, can, canKeepAccounts, canManageTeamAccount, accountPermissions, isDefaultRoleId, isPettyTitle, LIMITED_TICKS, type LimitedTick, type RoleDefinition } from './shared/permissions.js';
@@ -184,6 +185,18 @@ async function limitedAccess(caller: UserProfile, before: readonly string[], sen
   return { limitedOrgId: church?.id ?? null, limitedCan: church ? limited : [] };
 }
 
+/**
+ * The Sunday numbers this person keys in (Andy, 2026-11-29, 1A 3B): only Andy or Doreen give or take them. Left as
+ * they were when the form does not send them.
+ */
+function keyInAccess(caller: UserProfile, before: readonly string[], sent: unknown): CounterJob[] {
+  const next = sent === undefined ? cleanKeyInJobs(before) : cleanKeyInJobs(requireStringArray(sent, 'the Sunday numbers'));
+  const old = cleanKeyInJobs(before);
+  const same = next.length === old.length && next.every((j) => old.includes(j));
+  if (!same && !canKeepAccounts(caller)) throw new HttpsError('permission-denied', 'Only Mr Andrew or Doreen can choose who keys in Sunday numbers.');
+  return next;
+}
+
 /** Pastor (or an organization head, for their own Staff) creates an account with a temporary password. */
 export const createUser = onCall(PASSWORDS, async (request) => {
   const { caller, teamOnly } = await requireAccountManager(request);
@@ -205,6 +218,7 @@ export const createUser = onCall(PASSWORDS, async (request) => {
   }
   if (!allOrgs && orgIds.length === 0) throw new HttpsError('invalid-argument', 'Choose at least one organization.');
   const limited = teamOnly ? { limitedOrgId: null, limitedCan: [] } : await limitedAccess(caller.profile, [], data.limitedCan);
+  const keyInJobs = teamOnly ? [] : keyInAccess(caller.profile, [], data.keyInJobs);
 
   if (await passwordInUse(password, '')) throw new HttpsError('already-exists', 'Someone else already has this password. Please choose a different one.');
   let uid: string;
@@ -233,6 +247,7 @@ export const createUser = onCall(PASSWORDS, async (request) => {
     hopeClassIds: hopeClassesFrom(roleId, data.hopeClasses),
     ...(await ssClassFrom(roleId, data.ssClass, orgIds, allOrgs)),
     ...limited,
+    keyInJobs,
     permissions: accountPermissions(roleId, role, extraPermissions),
     active: true,
     mustChangePassword: true,
@@ -280,6 +295,7 @@ export const updateUser = onCall(CALLABLE, async (request) => {
   const merged = { ...current, ...next };
   if (teamOnly && !canManageTeamAccount(caller.profile, merged)) throw new HttpsError('permission-denied', OUTSIDE_TEAM);
   const limited = await limitedAccess(caller.profile, current.limitedCan ?? [], teamOnly ? undefined : data.limitedCan);
+  const keyInJobs = keyInAccess(caller.profile, (current as { keyInJobs?: string[] }).keyInJobs ?? [], teamOnly ? undefined : data.keyInJobs);
   if ((merged.roleId === REVIEWER_ROLE_ID || current.roleId === REVIEWER_ROLE_ID) && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
   const role = await loadRole(merged.roleId, caller.uid);
   const currentRole = await loadRole(current.roleId);
@@ -327,6 +343,7 @@ export const updateUser = onCall(CALLABLE, async (request) => {
       ? await ssClassFrom(merged.roleId, data.ssClass, merged.orgIds, merged.allOrgs)
       : {}),
     ...limited,
+    keyInJobs,
     permissions: accountPermissions(merged.roleId, role, merged.extraPermissions),
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: caller.uid,

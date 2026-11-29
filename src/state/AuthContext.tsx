@@ -35,6 +35,8 @@ export interface Profile {
   /** "Freedom Church, limited" (Andy, 2026-11-26): the church and the few jobs there (hosts, sunday, prayer). */
   limitedOrgId?: string | null;
   limitedCan?: string[];
+  /** The Sunday numbers this person keys in, signed in (Andy, 2026-11-29). */
+  keyInJobs?: string[];
   ssClassName?: string;
   /** The ADIA departments (programme ids) whose inventory they count (Andy, 2026-10-29). */
   inventoryCourseIds?: string[];

@@ -50,7 +50,7 @@ export { calendarReminders, calendarTest } from './calendar.js';
 export { teacherRegisterReminder } from './hopeTeachers.js';
 export { serviceHosts, serviceHostReminders, serviceHostSummary, sundayNumbers } from './serviceHosts.js';
 export { hopeSponsor } from './hopeSponsor.js';
-export { serviceCounters } from './serviceCounters.js';
+export { serviceCounters, keyInMail } from './serviceCounters.js';
 export { sundaySchoolSummary, sundaySchoolReminders } from './sundaySchool.js';
 export { ssTimetable } from './ssTimetable.js';
 export { youth, youthReminders, youthSummary } from './youth.js';

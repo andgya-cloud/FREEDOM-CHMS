@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allFinished, counterInvite, counterServices, countLines, waPhone } from './counters.js';
+import { allFinished, blockMessage, cleanKeyInJobs, COUNTER_JOBS, counterInvite, counterServices, countLines, keyInBlock, keyInJobsAt, LINK_OWNER, LOCK_MS, waPhone } from './counters.js';
 
 describe('phone counters', () => {
   it('offers the usual Sunday service when nothing has started', () => {
@@ -39,5 +39,34 @@ describe('phone counters', () => {
     expect(waPhone('0712 345 678')).toBe('254712345678');
     expect(waPhone('+254 712 345 678')).toBe('254712345678');
     expect(waPhone('12')).toBe('');
+  });
+});
+
+describe('keying in Sunday numbers (Andy, 2026-11-29)', () => {
+  const t0 = Date.UTC(2026, 10, 29, 7, 30);
+  it('lets the first person keep the number and correct it for 10 minutes', () => {
+    const e = { person: 'Diana Kiunga', done: true, owner: 'uid:d', firstAt: t0, lockAt: t0 + LOCK_MS };
+    expect(keyInBlock(undefined, 'uid:d', t0)).toBeNull();
+    expect(keyInBlock(e, 'uid:d', t0 + 9 * 60_000)).toBeNull();
+    expect(keyInBlock(e, 'uid:d', t0 + LOCK_MS)).toEqual({ kind: 'locked', at: t0 + LOCK_MS });
+    expect(keyInBlock(e, 'uid:x', t0)).toEqual({ kind: 'taken', person: 'Diana Kiunga', at: t0 });
+    expect(keyInBlock(e, LINK_OWNER, t0)?.kind).toBe('taken');
+  });
+  it('treats an old entry without an owner as the phone link, open until Finished plus 10 minutes', () => {
+    expect(keyInBlock({ person: 'Ann', done: false }, LINK_OWNER, t0)).toBeNull();
+    expect(keyInBlock({ person: 'Ann', done: false }, 'uid:d', t0)?.kind).toBe('taken');
+    expect(keyInBlock({ person: 'Ann', done: true, lockAt: t0 }, LINK_OWNER, t0 + 1)?.kind).toBe('locked');
+  });
+  it('gives only the ticked numbers, and only to someone who reaches the church', () => {
+    expect(cleanKeyInJobs(['salvations', 'adults', 'nope'])).toEqual(['adults', 'salvations']);
+    const diana = { active: true, roleId: 'staff', permissions: [], orgIds: ['hope'], allOrgs: false, limitedOrgId: 'church', limitedCan: ['sunday'], keyInJobs: [...COUNTER_JOBS] };
+    expect(keyInJobsAt(diana, 'church')).toEqual([...COUNTER_JOBS]);
+    expect(keyInJobsAt({ ...diana, limitedCan: ['hosts'] }, 'church')).toEqual([]);
+    expect(keyInJobsAt({ ...diana, active: false }, 'church')).toEqual([]);
+    expect(keyInJobsAt({ ...diana, limitedCan: [], orgIds: ['church'], keyInJobs: ['adults'] }, 'church')).toEqual(['adults']);
+  });
+  it('says who has it and when it locked, in Nairobi time', () => {
+    expect(blockMessage({ kind: 'taken', person: 'Diana Kiunga', at: t0 }, 'Adults')).toBe('Adults: Diana Kiunga has already entered this number at 10:30.');
+    expect(blockMessage({ kind: 'locked', at: t0 + LOCK_MS }, 'Adults')).toBe('Adults locked at 10:40. To change it, please ask Mr Andrew or Doreen.');
   });
 });
