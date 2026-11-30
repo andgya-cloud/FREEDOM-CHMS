@@ -126,15 +126,26 @@ export function keyInJobsAt(profile: (LimitedProfile & { keyInJobs?: readonly st
   return cleanKeyInJobs(profile.keyInJobs);
 }
 
-export type KeyInBlock = { kind: 'taken'; person: string; at: number | null } | { kind: 'locked'; at: number };
+export type KeyInBlock = { kind: 'taken'; person: string; at: number | null } | { kind: 'locked'; at: number } | { kind: 'filled'; value: number };
 
-/** Whether `owner` may change this number now. An entry without an owner came from the phone link (before 2026-11-29). */
-export function keyInBlock(entry: CountEntry | undefined, owner: string, now: number): KeyInBlock | null {
-  if (!entry) return null;
-  const who = entry.owner ?? LINK_OWNER;
-  if (who !== owner) return { kind: 'taken', person: entry.person, at: entry.firstAt ?? null };
-  if (entry.lockAt && now >= entry.lockAt) return { kind: 'locked', at: entry.lockAt };
+/**
+ * Whether `owner` may change this number now. An entry without an owner came from the phone link (before 2026-11-29).
+ * On a past date (Andy, 2026-11-30, 3A) only empty numbers can be filled: a number already there stays unless it is
+ * their own, still inside its 10 minutes.
+ */
+export function keyInBlock(entry: CountEntry | undefined, owner: string, now: number, past?: { value: number | null | undefined }): KeyInBlock | null {
+  const who = entry ? entry.owner ?? LINK_OWNER : '';
+  if (entry && who !== owner) return { kind: 'taken', person: entry.person, at: entry.firstAt ?? null };
+  if (entry?.lockAt && now >= entry.lockAt) return { kind: 'locked', at: entry.lockAt };
+  if (past && !entry && Number(past.value) > 0) return { kind: 'filled', value: Number(past.value) };
   return null;
+}
+
+/** A day someone may key in for (Andy, 2026-11-30, 1A 8A): any day up to today, none in the future. */
+export function keyInDay(v: unknown, today: string): string | null {
+  if (v === undefined || v === null || v === '') return today;
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '2000-01-01' || v > today) return null;
+  return Number.isNaN(Date.parse(`${v}T12:00:00Z`)) ? null : v;
 }
 
 /** "10:42" in Nairobi time. */
@@ -142,6 +153,7 @@ export const clockTime = (ms: number, timeZone = 'Africa/Nairobi') =>
   new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone });
 
 export function blockMessage(b: KeyInBlock, label: string): string {
+  if (b.kind === 'filled') return `${label}: ${b.value}, entered already. Ask Mr Andrew or Doreen to change it.`;
   if (b.kind === 'taken') return `${label}: ${b.person} has already entered this number${b.at ? ` at ${clockTime(b.at)}` : ''}.`;
   return `${label} locked at ${clockTime(b.at)}. To change it, please ask Mr Andrew or Doreen.`;
 }

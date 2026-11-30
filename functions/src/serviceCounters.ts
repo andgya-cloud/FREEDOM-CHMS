@@ -15,7 +15,7 @@ import { SS_DRIVE_FOLDER } from './shared/ssTimetable.js';
 import { classesTotal, classHeadcounts, cleanClasses, DEFAULT_SS_CLASSES, isTeensClass, type ClassCounts, type SsClass } from './shared/sundaySchool.js';
 import {
   allFinished, blockMessage, cleanPerson, clockTime, COUNTER_INFO, COUNTER_JOBS, counterServices, countLines, isCounterJob,
-  keyInBlock, keyInJobsAt, LINK_OWNER, LOCK_MS,
+  keyInBlock, keyInDay, keyInJobsAt, LINK_OWNER, LOCK_MS,
   type CountEntry, type CounterJob, type CounterJobDoc, type ServiceCountDoc,
 } from './shared/counters.js';
 
@@ -194,32 +194,48 @@ export const serviceCounters = onCall({ invoker: 'public', memory: '512MiB', tim
     const me = caller.profile as typeof caller.profile & { keyInJobs?: string[] };
     const mine = keyInJobsAt(me, orgId);
     if (!mine.length) throw new HttpsError('permission-denied', 'Only the people Mr Andrew or Doreen choose can key in Sunday numbers.');
+    // Any day up to today (Andy, 2026-11-30, 1A 8A).
+    const day = keyInDay(data.date, today);
+    if (!day) throw new HttpsError('invalid-argument', 'Please pick today or a day before it.');
+    const past = day < today;
     const owner = `uid:${caller.uid}`;
     const person = (me.displayName || me.email || 'Someone').slice(0, 80);
-    const services = await todaysServices(church, today);
+    const services = await todaysServices(church, day);
     const ss = await loadSsClasses(orgId);
-    // Children and Teens come from the Sunday school classes once there are classes (as on the phone links).
-    const fromClasses = (j: CounterJob) => (j === 'children' && ss.length > 0) || (j === 'teens' && ss.some(isTeensClass));
+    // Children and Teens come from the Sunday school classes once there are classes (as on the phone links). On a
+    // past day only when the teachers counted that service (7A), so Sundays before the classes can be filled.
+    const fromClasses = (j: CounterJob, classes: ClassCounts) => {
+      if (j !== 'children' && j !== 'teens') return false;
+      if (past) {
+        const entries = Object.entries(classes);
+        return j === 'teens' ? entries.some(([id, c]) => isTeensClass({ id, name: c?.name ?? '' })) : entries.some(([id, c]) => !isTeensClass({ id, name: c?.name ?? '' }));
+      }
+      return j === 'children' ? ss.length > 0 : ss.some(isTeensClass);
+    };
     if (action === 'keyIn') {
-      const name = typeof data.service === 'string' ? data.service.trim() : '';
-      const s = services.find((x) => x.name === name);
-      if (!s) throw new HttpsError('failed-precondition', 'This service is not on today\'s list. Please pick it again.');
+      const name = typeof data.service === 'string' ? data.service.trim().replace(/\s+/g, ' ').slice(0, 100) : '';
+      if (!name) throw new HttpsError('invalid-argument', 'Please pick the service.');
+      // A listed service, or "Another service" with its name typed (2A).
+      const s = services.find((x) => x.name === name) ?? { name, id: eventIdFor(day, name) };
       const sent = (data.values && typeof data.values === 'object' ? data.values : {}) as Record<string, unknown>;
-      const values = mine.filter((j) => sent[j] !== undefined && sent[j] !== null && sent[j] !== '' && !fromClasses(j))
-        .map((j) => [j, cleanCount(sent[j])] as const);
-      if (!values.length) throw new HttpsError('invalid-argument', 'Please type at least one number.');
+      const typed = mine.filter((j) => sent[j] !== undefined && sent[j] !== null && sent[j] !== '').map((j) => [j, cleanCount(sent[j])] as const);
+      if (!typed.length) throw new HttpsError('invalid-argument', 'Please type at least one number.');
       const ref = eventRef(orgId, s.id);
       const cref = countRef(orgId, s.id);
       const mref = db.doc(`countMail/${orgId}_${s.id}_${caller.uid}`);
       await db.runTransaction(async (tx) => {
         const [ev, c, m] = await Promise.all([tx.get(ref), tx.get(cref), tx.get(mref)]);
         if (ev.exists && ev.get('deletedAt') != null) throw new HttpsError('failed-precondition', 'This service was removed. Please ask the church office.');
+        if (ev.exists && (ev.get('type') !== 'service' || ev.get('programId') || ev.get('groupId'))) throw new HttpsError('failed-precondition', 'That name belongs to a class or group, not a service. Please pick the service from the list.');
         const now = Date.now();
         const byNow = ((c.data() as ServiceCountDoc | undefined)?.by ?? {}) as ServiceCountDoc['by'];
+        const classes = (c.get('classes') ?? {}) as ClassCounts;
+        const values = typed.filter(([j]) => !fromClasses(j, classes));
+        if (!values.length) throw new HttpsError('failed-precondition', 'Children and Teens for this service come from the Sunday school teachers.');
         const old = (ev.get('headcounts') ?? {}) as Record<string, number>;
         const changed = values.filter(([j, v]) => !(byNow[j]?.owner === owner && Number(old[j]) === v));
         for (const [j] of changed) {
-          const b = keyInBlock(byNow[j], owner, now);
+          const b = keyInBlock(byNow[j], owner, now, past ? { value: old[j] } : undefined);
           if (b) throw new HttpsError('failed-precondition', blockMessage(b, COUNTER_INFO[j].label));
         }
         if (!changed.length) return;
@@ -232,34 +248,37 @@ export const serviceCounters = onCall({ invoker: 'public', memory: '512MiB', tim
         const stamps = { updatedAt: FieldValue.serverTimestamp(), updatedBy: caller.uid };
         if (!ev.exists) {
           tx.set(ref, {
-            orgId, date: today, type: 'service', name: s.name.slice(0, 120), activity: null, headcounts: Object.fromEntries(changed), notes: '',
+            orgId, date: day, type: 'service', name: s.name.slice(0, 120), activity: null, headcounts: Object.fromEntries(changed), notes: '',
             serviceKind: isOtherServiceName(church.otherServices, s.name) ? 'other' : null,
             deletedAt: null, deletedBy: null, createdAt: FieldValue.serverTimestamp(), createdBy: caller.uid, ...stamps,
           });
         } else tx.update(ref, { ...Object.fromEntries(changed.map(([j, v]) => [`headcounts.${j}`, v])), ...stamps });
-        tx.set(cref, { eventId: s.id, date: today, name: s.name, by: entries }, { merge: true });
-        // One email to Andy when this person's last number locks (7A).
+        tx.set(cref, { eventId: s.id, date: day, name: s.name, by: entries }, { merge: true });
+        // One email to Andy when this person's last number locks (7A); a past day says so (2026-11-30, 5A).
         const due = Math.max(Number(m.get('dueAt')) || 0, ...Object.values(entries).map((e) => e!.lockAt!));
         const jobs = [...new Set([...((m.get('jobs') as string[] | undefined) ?? []), ...changed.map(([j]) => j)])];
-        tx.set(mref, { orgId, eventId: s.id, service: s.name, date: today, uid: caller.uid, person, jobs, dueAt: due });
+        tx.set(mref, { orgId, eventId: s.id, service: s.name, date: day, past, uid: caller.uid, person, jobs, dueAt: due });
       });
-      await writeAudit({ actorUid: caller.uid, actorEmail: caller.email, action: 'update', path: ref.path, collection: 'events', docId: s.id, orgId, changedFields: values.map(([j]) => `headcounts.${j}`), note: 'Keyed in Sunday numbers' });
+      await writeAudit({ actorUid: caller.uid, actorEmail: caller.email, action: 'update', path: ref.path, collection: 'events', docId: s.id, orgId, changedFields: typed.map(([j]) => `headcounts.${j}`), note: past ? `Keyed in Sunday numbers for ${day} (past record)` : 'Keyed in Sunday numbers' });
+      if (!services.some((x) => x.id === s.id)) services.unshift({ name: s.name, id: s.id, counts: {} });
     }
     const now = Date.now();
     const counted = await Promise.all(services.map((s) => countRef(orgId, s.id).get()));
     const fresh = await Promise.all(services.map((s) => eventRef(orgId, s.id).get()));
     return {
-      church: church.name, today, now,
+      church: church.name, today, date: day, past, now,
       services: services.map((s, i) => {
         const byS = ((counted[i]!.data() as ServiceCountDoc | undefined)?.by ?? {}) as ServiceCountDoc['by'];
+        const classes = (counted[i]!.get('classes') ?? {}) as ClassCounts;
         const h = (fresh[i]!.get('headcounts') ?? {}) as Record<string, number>;
         return {
           name: s.name,
           jobs: mine.map((j) => {
             const e = byS[j];
-            const b = fromClasses(j) ? null : keyInBlock(e, owner, now);
+            const fc = fromClasses(j, classes);
+            const b = fc ? null : keyInBlock(e, owner, now, past ? { value: h[j] } : undefined);
             return {
-              job: j, value: typeof h[j] === 'number' ? h[j] : null, fromClasses: fromClasses(j),
+              job: j, value: typeof h[j] === 'number' ? h[j] : null, fromClasses: fc,
               mine: e?.owner === owner, lockAt: e?.owner === owner ? e.lockAt ?? null : null,
               block: b ? blockMessage(b, COUNTER_INFO[j].label) : '',
             };
@@ -408,7 +427,7 @@ export async function sendKeyInMail(now = Date.now()): Promise<number> {
   const to = contactEmail('Andrew Guya');
   let sent = 0;
   for (const d of due.docs) {
-    const m = d.data() as { orgId: string; eventId: string; service: string; date: string; person: string; jobs: string[]; uid: string };
+    const m = d.data() as { orgId: string; eventId: string; service: string; date: string; person: string; jobs: string[]; uid: string; past?: boolean };
     if (!mail || !EMAIL.test(to)) { await d.ref.delete(); continue; }
     const [org, ev, count] = await Promise.all([db.doc(`organizations/${m.orgId}`).get(), eventRef(m.orgId, m.eventId).get(), countRef(m.orgId, m.eventId).get()]);
     const counts = (ev.get('headcounts') ?? {}) as Record<string, number>;
@@ -422,19 +441,22 @@ export async function sendKeyInMail(now = Date.now()): Promise<number> {
     const church = String(org.get('name') ?? 'Freedom Church');
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const day = new Date(`${m.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-    const subject = `${m.person} keyed in ${m.service} numbers`;
+    const short = new Date(`${m.date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', ...(m.date.slice(0, 4) !== new Date().toISOString().slice(0, 4) ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+    // A past day says so (Andy, 2026-11-30, 5A).
+    const subject = m.past ? `${m.person} keyed in numbers for ${short} (past record)` : `${m.person} keyed in ${m.service} numbers`;
+    const heading = m.past ? `${m.person} keyed in the ${m.service} numbers for ${short} (past record)` : `${m.person} keyed in the ${m.service} numbers`;
     const html = `<!doctype html><html><body style="margin:0;background:#f4f5f9;font-family:Arial,Helvetica,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f9;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden">
 <tr><td style="background:#2e8b57;height:6px"></td></tr>
 <tr><td style="padding:22px 28px 6px;color:#6b7280;font-size:13px">${esc(church)} · ${esc(day)}</td></tr>
-<tr><td style="padding:0 28px 12px;color:#0b112c;font-size:21px;font-weight:bold">${esc(m.person)} keyed in the ${esc(m.service)} numbers</td></tr>
+<tr><td style="padding:0 28px 12px;color:#0b112c;font-size:21px;font-weight:bold">${esc(heading)}</td></tr>
 ${lines.map((l) => `<tr><td style="padding:3px 28px;color:#1f2937;font-size:16px">${esc(l)}</td></tr>`).join('')}
 <tr><td style="padding:16px 28px 6px"><a href="${appUrl()}/attendance" style="background:#2e8b57;color:#fff;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:bold;display:inline-block">Open the Sunday page</a></td></tr>
 <tr><td style="padding:14px 28px 22px;color:#6b7280;font-size:12px;border-top:1px solid #f1f1f1">These numbers are now locked. Only you or Doreen can change them, on the Sunday page.${poweredByHtml()}</td></tr>
 </table></td></tr></table></body></html>`;
     try {
-      const info = await mail.transport.sendMail({ from: { name: mail.name, address: mail.from }, to, subject, text: `${m.person} keyed in the ${m.service} numbers, ${day}\n\n${lines.join('\n')}\n\nThese numbers are now locked.`, html });
+      const info = await mail.transport.sendMail({ from: { name: mail.name, address: mail.from }, to, subject, text: `${heading}, ${day}\n\n${lines.join('\n')}\n\nThese numbers are now locked.`, html });
       await keepTestMail(mail.test, info, 'keyin');
       await d.ref.delete();
       sent += 1;

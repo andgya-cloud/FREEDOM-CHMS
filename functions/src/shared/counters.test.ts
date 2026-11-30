@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allFinished, blockMessage, cleanKeyInJobs, COUNTER_JOBS, counterInvite, counterServices, countLines, keyInBlock, keyInJobsAt, LINK_OWNER, LOCK_MS, waPhone } from './counters.js';
+import { allFinished, blockMessage, cleanKeyInJobs, COUNTER_JOBS, counterInvite, counterServices, countLines, keyInBlock, keyInDay, keyInJobsAt, LINK_OWNER, LOCK_MS, waPhone } from './counters.js';
 
 describe('phone counters', () => {
   it('offers the usual Sunday service when nothing has started', () => {
@@ -68,5 +68,22 @@ describe('keying in Sunday numbers (Andy, 2026-11-29)', () => {
   it('says who has it and when it locked, in Nairobi time', () => {
     expect(blockMessage({ kind: 'taken', person: 'Diana Kiunga', at: t0 }, 'Adults')).toBe('Adults: Diana Kiunga has already entered this number at 10:30.');
     expect(blockMessage({ kind: 'locked', at: t0 + LOCK_MS }, 'Adults')).toBe('Adults locked at 10:40. To change it, please ask Mr Andrew or Doreen.');
+  });
+});
+
+describe('keying in past days (Andy, 2026-11-30)', () => {
+  const t0 = Date.UTC(2026, 10, 30, 16, 0);
+  it('fills only empty numbers on a past day, unless the number is their own inside 10 minutes', () => {
+    expect(keyInBlock(undefined, 'uid:d', t0, { value: 140 })).toEqual({ kind: 'filled', value: 140 });
+    expect(keyInBlock(undefined, 'uid:d', t0, { value: 0 })).toBeNull();
+    expect(keyInBlock(undefined, 'uid:d', t0, { value: undefined })).toBeNull();
+    expect(keyInBlock({ person: 'Diana', done: true, owner: 'uid:d', firstAt: t0, lockAt: t0 + LOCK_MS }, 'uid:d', t0 + 1, { value: 140 })).toBeNull();
+    expect(blockMessage({ kind: 'filled', value: 140 }, 'Adults')).toBe('Adults: 140, entered already. Ask Mr Andrew or Doreen to change it.');
+  });
+  it('takes any day up to today and none after', () => {
+    expect(keyInDay(undefined, '2026-11-30')).toBe('2026-11-30');
+    expect(keyInDay('2019-03-03', '2026-11-30')).toBe('2019-03-03');
+    expect(keyInDay('2026-12-01', '2026-11-30')).toBeNull();
+    expect(keyInDay('2026-02-31x', '2026-11-30')).toBeNull();
   });
 });
