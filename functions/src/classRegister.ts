@@ -349,18 +349,14 @@ async function laterWord(request: CallableRequest, orgId: string, org: { tz: str
 
   const today = localDateKey(new Date(), org.tz);
   if (ev.get('date') !== today) throw new HttpsError('failed-precondition', 'This class is over.');
-  const p = zonedParts(new Date(), org.tz);
-  const now = p.hour * 60 + p.minute;
+  // The leader says the later words whenever they like (Andy, 2026-12-01): any time on the class day.
   const words = wordsOf(key);
-  const times = wordTimes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(key, CHECK_WORD_INPUT));
   const typed = text(d.word, 30);
   const kind = LATER_WORDS.find((w) => sameWord(typed, words[w]));
   if (!kind) {
     if (sameWord(typed, words.start)) throw new HttpsError('invalid-argument', 'That is the first word. Wait for the next word the leader says.');
     throw new HttpsError('invalid-argument', 'That word is not right. Listen for the word the leader says.');
   }
-  const t = times[kind];
-  if (now < t.from || now > t.to) throw new HttpsError('failed-precondition', `${LATER_WORD_LABEL[kind]}: this word is no longer taken.`);
   const markRef = db.doc(`organizations/${orgId}/attendance/${attendanceIdFor(ev.id, personId)}`);
   if (!(await markRef.get()).exists) throw new HttpsError('permission-denied', 'Please check in first.');
   await markRef.update({ [`words.${kind}`]: FieldValue.serverTimestamp() });
@@ -504,7 +500,7 @@ async function finish(orgId: string, programId: string, personId: string, fullNa
     const now = p.hour * 60 + p.minute;
     later = {
       token: markTokenFor(classSecret, ev.id, personId),
-      words: LATER_WORDS.map((w: LaterWord) => ({ kind: w, label: LATER_WORD_LABEL[w], got: !!got[w], over: now > times[w].to })),
+      words: LATER_WORDS.map((w: LaterWord) => ({ kind: w, label: LATER_WORD_LABEL[w], got: !!got[w], over: false })),
       endLabel: minutesLabel(times.end.say),
     };
   }

@@ -164,7 +164,7 @@ function LaterWords({ orgId, eventId, k, later }: { orgId: string; eventId: stri
   return (
     <div className="class-words card">
       <strong>{waiting.length ? 'Keep this page open' : 'All words in. Thank you!'}</strong>
-      {waiting.length > 0 && <p className="small">The leader will say {waiting.length === 2 ? 'two more code words' : 'one more code word'} during the class (the last one at about {later.endLabel}). Type each one here when you hear it.</p>}
+      {waiting.length > 0 && <p className="small">The leader will say {waiting.length === 2 ? 'two more code words' : 'one more code word'} during the class. Type each one here when you hear it.</p>}
       <div className="chip-row">
         {words.map((w) => <span key={w.kind} className="chip">{w.got ? '✓' : '○'} {w.label}</span>)}
       </div>

@@ -9,7 +9,7 @@ import { friendlyError } from '../../lib/errors';
 import { attended, doorName } from '../../../functions/src/shared/attendance';
 import { formatDateKey, localDateKey, zonedParts } from '../../../functions/src/shared/datetime';
 import { programSessionIdFor } from '../../../functions/src/shared/programs';
-import { checkInPath, isWindowOpen, minutesLabel, plannedOn, scanWindow, type LaterWord } from '../../../functions/src/shared/classRegister';
+import { checkInPath, isWindowOpen, plannedOn, scanWindow, type LaterWord } from '../../../functions/src/shared/classRegister';
 
 /**
  * The class leader's screen (Andy, 2026-11-09, 1A): a big QR code that changes every minute, for a phone held up
@@ -109,7 +109,6 @@ function QrScreen({ org, program }: { org: Organization; program: Program }) {
   }, [url]);
 
   const now = zonedParts(new Date(), org.timeZone);
-  const minuteNow = now.hour * 60 + now.minute;
   const window_ = scanWindow(program);
   const closed = !!planned && !isWindowOpen(program, now.hour * 60 + now.minute);
 
@@ -148,20 +147,14 @@ function QrScreen({ org, program }: { org: Organization; program: Program }) {
                 <p className="small muted">Paste it in the Meet chat. Students tap it, type their phone number and the code word.</p>
                 <p className="small muted">Keep this screen to yourself. Say each word out loud; never type it in the chat.</p>
                 <div className="class-word-times">
-                  {([['First word', online.word, null], ['Check word', online.check, online.times.check], ['Last word', online.end, online.times.end]] as const).map(([label, w, t]) => {
-                    const nowOn = t ? minuteNow >= t.from && minuteNow <= t.to : false;
-                    return (
-                      <div key={label}>
-                        <p className="class-word-label">{label}</p>
-                        <p className={nowOn ? 'class-word now' : 'class-word'}>{w}</p>
-                        <p className={nowOn ? 'class-word-due' : 'small muted'}>
-                          {!t ? 'Say it once the class has started' : nowOn ? 'Say it now' : minuteNow > t.to ? 'Done' : `Say it at ${minutesLabel(t.say)}`}
-                        </p>
-                      </div>
-                    );
-                  })}
+                  {([['First word', online.word], ['Check word', online.check], ['Last word', online.end]] as const).map(([label, w]) => (
+                    <div key={label}>
+                      <p className="class-word-label">{label}</p>
+                      <p className="class-word">{w}</p>
+                    </div>
+                  ))}
                 </div>
-                <p className="small muted">The check word comes at a surprise minute, so students at home cannot be told in advance. Each later word is only taken for about 10 minutes.</p>
+                <p className="small muted">Say each word whenever you like during the class. Every word works until midnight today.</p>
               </div>
             )}
             {!showQr ? (
