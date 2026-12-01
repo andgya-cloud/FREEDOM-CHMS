@@ -43,7 +43,9 @@ export interface AttendanceMark {
   groupId?: string;
   deletedAt: Timestamp | null;
   /** Freedom 252 online classes (2026-11-24): time in the Google Meet, the later code words, and a check-in waiting for the leader. */
-  meet?: { minutes: number; percent: number; join: number | null; leave: number | null; names?: string[] } | null;
+  meet?: { minutes: number; percent: number; join: number | null; leave: number | null; rejoins?: number | null; names?: string[] } | null;
+  /** Ticked by hand on the register (Andy, 2026-12-01): H for 5 minutes, then a green dot. */
+  handAt?: Timestamp | null;
   part?: boolean;
   needsOk?: boolean;
   /** Checked in on the online link, so the later code words were asked. */

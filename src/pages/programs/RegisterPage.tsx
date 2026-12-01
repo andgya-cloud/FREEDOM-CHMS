@@ -6,13 +6,16 @@ import { usePeople, type Person } from '../../state/PeopleContext';
 import { useToast } from '../../state/ToastContext';
 import { useEnrollments, useProgramMarks, usePrograms, useProgramSessions, type Enrollment, type Program } from '../../state/usePrograms';
 import {
-  APP_URL, blankStudentsExcel, importStudents, keepStudent, markFromList, meetNames, okMark, readTableFile, saveMeetList, progressLinks, readStudentsFile, registerExcel, registerPdf, removeStudent, tickTopic,
+  APP_URL, blankStudentsExcel, handMark, importStudents, keepStudent, markFromList, meetNames, okMark, readTableFile, saveMeetList, progressLinks, readStudentsFile, registerExcel, registerPdf, removeStudent, tickTopic,
   type GridRow, type ListPick, type StudentImportRow,
 } from '../../lib/classRegister';
 import { downloadFile } from '../../lib/givingPdf';
+import { classSummaryExcel, classSummaryPdf, classTotals, loadClassSummary, recordAt, transcriptMessage, type ClassSummary } from '../../lib/classTranscript';
+import { RESULT_LABEL } from '../../../functions/src/shared/classRecord';
 import { friendlyError } from '../../lib/errors';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { attended } from '../../../functions/src/shared/attendance';
+import { canKeepAccounts } from '../../../functions/src/shared/permissions';
 import { formatDateKey, localDateKey } from '../../../functions/src/shared/datetime';
 import { formatPhone, normalizePhone } from '../../../functions/src/shared/phone';
 import { whatsappLink } from '../../../functions/src/shared/followups';
@@ -21,10 +24,11 @@ import { matchList, type ListMatch } from '../../../functions/src/shared/classLi
 import { meetPercent, readMeetList, type MeetPerson } from '../../../functions/src/shared/meetList';
 import type { AttendanceMark, ChurchEvent } from '../../state/useAttendance';
 import {
-  classMinutes, clockLabel, F252_GRADUATION, F252_ID, MEET_PASS_PERCENT, minutesLabel, groupReminderText, missedText, nextPlanned, percentOf, progressPath, reminderText,
+  classMinutes, clockLabel, F252_GRADUATION, F252_ID, HAND_MINUTES, MEET_PASS_PERCENT, minutesLabel, groupReminderText, missedText, nextPlanned, percentOf, progressPath, reminderText,
 } from '../../../functions/src/shared/classRegister';
 
-type Cell = 'class' | 'hand' | 'part' | 'wait' | null;
+/** class = green dot; fresh = ticked by hand in the last 5 minutes (H); hand = topic ticked done with no class (H). */
+type Cell = 'class' | 'fresh' | 'hand' | 'part' | 'wait' | null;
 interface Row { enrollment: Enrollment; person: Person; progress: Coverage; cells: Cell[]; notes: string[]; parts: (number | null)[] }
 
 /**
@@ -42,8 +46,12 @@ export function RegisterPage() {
 }
 
 function Register({ org, program }: { org: Organization; program: Program }) {
-  const { can } = useAuth();
+  const { can, profile } = useAuth();
+  const keeper = canKeepAccounts(profile);
   const toast = useToast();
+  // The clock, so an H turns into a green dot after 5 minutes on its own (Andy, 2026-12-01, 2A).
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => { const t = window.setInterval(() => setNowMs(Date.now()), 15_000); return () => window.clearInterval(t); }, []);
   const { byId } = usePeople();
   const { enrollments } = useEnrollments(org.id, { programId: program.id });
   const { sessions } = useProgramSessions(org.id, program.id);
@@ -73,8 +81,10 @@ function Register({ org, program }: { org: Organization; program: Program }) {
       const mine = marks.filter((m) => m.personId === e.personId && !m.deletedAt);
       // Time in the Google Meet (2026-11-24): "Part" under 75%, "?" checked in but not seen in Meet.
       const markFor = (topicId: string) => mine.find((m) => topicEvents.get(topicId)?.has(m.eventId) && (m.meet || m.needsOk));
+      const fresh = (topicId: string) => mine.some((m) => topicEvents.get(topicId)?.has(m.eventId) && attended(m.status) && m.handAt
+        && nowMs - m.handAt.toMillis() < HAND_MINUTES * 60_000);
       const cells: Cell[] = topics.map((t) => {
-        if (viaClass.covered.has(t.id)) return 'class';
+        if (viaClass.covered.has(t.id)) return fresh(t.id) ? 'fresh' : 'class';
         if (progress.covered.has(t.id)) return 'hand';
         const m = markFor(t.id);
         return m?.needsOk ? 'wait' : m?.part ? 'part' : null;
@@ -88,9 +98,10 @@ function Register({ org, program }: { org: Organization; program: Program }) {
       return { enrollment: e, person, progress, cells, notes, parts };
     })
     .filter((r): r is Row => r !== null)
-    .sort((a, b) => b.progress.count - a.progress.count || a.person.fullName.localeCompare(b.person.fullName)), [enrollments, byId, topics, program.completionRule, sessions, marks, topicEvents]);
+    // A to Z, so ticking one student never moves anyone else (Andy, 2026-12-01, 1A).
+    .sort((a, b) => a.person.fullName.localeCompare(b.person.fullName)), [enrollments, byId, topics, program.completionRule, sessions, marks, topicEvents, nowMs]);
 
-  const grid: GridRow[] = rows.map((r) => ({ name: r.person.fullName, phone: formatPhone(r.person.phone), cells: r.cells.map((c) => (c === 'class' || c === 'hand' ? c : null)), done: r.progress.count }));
+  const grid: GridRow[] = rows.map((r) => ({ name: r.person.fullName, phone: formatPhone(r.person.phone), cells: r.cells.map((c) => (c === 'class' || c === 'fresh' ? 'class' : c === 'hand' ? c : null)), done: r.progress.count }));
   const toCheck = rows.filter((r) => r.enrollment.selfAdded);
   const notDone = rows.filter((r) => r.progress.count < topics.length);
   const graduated = rows.length - notDone.length;
@@ -103,17 +114,33 @@ function Register({ org, program }: { org: Organization; program: Program }) {
     }
   }
 
+  // The class a topic was taught at: the latest one up to today.
+  const classFor = (topicId: string) => sessions.filter((e) => !e.deletedAt && e.date <= today && (e.topicIds ?? []).includes(topicId))
+    .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+  const tickCell = tick ? tick.row.cells[tick.topicIndex] ?? null : null;
+  const tickTopicName = tick ? topics[tick.topicIndex]?.name ?? '' : '';
+  // For a dot or a fresh H: the class they were marked at (it may be a make-up class).
+  const attendedAt = (personId: string, topicId: string) => sessions.find((e) => (e.topicIds ?? []).includes(topicId)
+    && marks.some((m) => m.personId === personId && m.eventId === e.id && !m.deletedAt && attended(m.status))) ?? null;
+  const tickClass = tick ? ((tickCell === 'class' || tickCell === 'fresh') ? attendedAt(tick.row.person.id, topics[tick.topicIndex]!.id) : classFor(topics[tick.topicIndex]!.id)) : null;
+  const tickKind: 'present' | 'undoFresh' | 'absent' | 'undoHand' | 'done' =
+    tickCell === 'class' ? 'absent' : tickCell === 'fresh' ? 'undoFresh' : tickCell === 'hand' ? 'undoHand' : tickClass ? 'present' : 'done';
+
   function doTick() {
     if (!tick) return;
     const t = topics[tick.topicIndex]!;
-    const had = tick.row.cells[tick.topicIndex] === 'hand';
-    tickTopic(org.id, tick.row.enrollment.id, t.id, had ? null : today).catch((err) => toast.show(friendlyError(err)));
-    toast.show(had ? `Tick taken back for ${tick.row.person.fullName}` : `${t.name} ticked for ${tick.row.person.fullName}`);
+    const name = tick.row.person.fullName;
+    const fail = (err: unknown) => toast.show(friendlyError(err));
+    if (tickKind === 'undoHand' || tickKind === 'done') {
+      tickTopic(org.id, tick.row.enrollment.id, t.id, tickKind === 'undoHand' ? null : today).catch(fail);
+      toast.show(tickKind === 'undoHand' ? `Tick taken back for ${name}` : `${t.name} ticked for ${name}`);
+    } else if (tickClass) {
+      const present = tickKind === 'present';
+      handMark(org.id, tickClass.id, tick.row.person.id, t.id, present).catch(fail);
+      toast.show(present ? `${name} marked present. It turns green in ${HAND_MINUTES} minutes.` : `${name} marked absent for ${formatDateKey(tickClass.date)}`);
+    }
     setTick(null);
   }
-
-  const tickTopicName = tick ? topics[tick.topicIndex]?.name ?? '' : '';
-  const tickIsHand = tick ? tick.row.cells[tick.topicIndex] === 'hand' : false;
 
   return (
     <div className="page fin-wide">
@@ -157,7 +184,7 @@ function Register({ org, program }: { org: Organization; program: Program }) {
       <section className="card">
         <div className="card-head">
           <h2>Register</h2>
-          <span className="muted small"><span className="reg-dot" /> at class · <span className="reg-hand">H</span> ticked by hand · <span className="reg-hand">40</span> part of the class (%) · <span className="reg-hand">?</span> waiting for your OK{canWrite ? ' · tap a box to tick' : ''}</span>
+          <span className="muted small"><span className="reg-dot" /> at class · <span className="reg-hand">H</span> ticked by hand (turns green after {HAND_MINUTES} minutes) · <span className="reg-hand">40</span> part of the class (%) · <span className="reg-hand">?</span> waiting for your OK{canWrite ? ' · tap a box to tick' : ''}</span>
         </div>
         {rows.length === 0 ? <p className="muted">No students yet.</p> : (
           <div className="reg-scroll">
@@ -175,11 +202,11 @@ function Register({ org, program }: { org: Organization; program: Program }) {
                     <th className="reg-name" scope="row">{r.person.fullName}</th>
                     {r.cells.map((c, i) => (
                       <td key={topics[i]!.id}>
-                        <button type="button" className={`reg-cell ${c ?? ''}`} disabled={!canWrite || c === 'class'}
-                          title={`${topics[i]!.name}${c === 'class' ? ': at class' : c === 'hand' ? ': ticked by hand' : c === 'part' ? ': part of the class' : ''}${r.notes[i] ? ` (${r.notes[i]})` : ''}`}
-                          aria-label={`${r.person.fullName}, ${topics[i]!.name}: ${c === 'class' ? 'done at class' : c === 'hand' ? 'ticked by hand' : c === 'part' ? `part of the class, ${r.parts[i]}%` : c === 'wait' ? 'waiting for your OK' : 'not yet'}`}
+                        <button type="button" className={`reg-cell ${c === 'fresh' ? 'hand' : c ?? ''}`} disabled={!canWrite || (c === 'class' && !keeper)}
+                          title={`${topics[i]!.name}${c === 'class' ? ': at class' : c === 'fresh' ? ': ticked by hand, turns green in a few minutes' : c === 'hand' ? ': ticked by hand' : c === 'part' ? ': part of the class' : ''}${r.notes[i] ? ` (${r.notes[i]})` : ''}`}
+                          aria-label={`${r.person.fullName}, ${topics[i]!.name}: ${c === 'class' ? 'done at class' : c === 'fresh' || c === 'hand' ? 'ticked by hand' : c === 'part' ? `part of the class, ${r.parts[i]}%` : c === 'wait' ? 'waiting for your OK' : 'not yet'}`}
                           onClick={() => setTick({ row: r, topicIndex: i })}>
-                          {c === 'class' ? <span className="reg-dot" /> : c === 'hand' ? 'H' : c === 'part' ? `${r.parts[i] ?? ''}` : c === 'wait' ? '?' : ''}
+                          {c === 'class' ? <span className="reg-dot" /> : c === 'hand' || c === 'fresh' ? 'H' : c === 'part' ? `${r.parts[i] ?? ''}` : c === 'wait' ? '?' : ''}
                         </button>
                       </td>
                     ))}
@@ -216,6 +243,8 @@ function Register({ org, program }: { org: Organization; program: Program }) {
         </section>
       )}
 
+      {can('attendance.write') && <ClassSummaryCard org={org} program={program} sessions={sessions} today={today} />}
+
       <Reminders org={org} program={program} rows={rows} links={links} today={today} marks={marks} />
 
       {canWrite && can('attendance.write') && <MeetUpload org={org} program={program} rows={rows} sessions={sessions} today={today} />}
@@ -226,16 +255,104 @@ function Register({ org, program }: { org: Organization; program: Program }) {
 
       <ConfirmDialog
         open={!!tick}
-        title={tickIsHand ? 'Take the tick back?' : 'Tick this topic as done?'}
-        body={tick ? (tickIsHand
-          ? `${tick.row.person.fullName} will no longer have "${tickTopicName}" done.`
-          : `Mark "${tickTopicName}" as done for ${tick.row.person.fullName}, for a special case such as catching up another way. A make-up class with the QR code is the usual way.`) : ''}
-        confirmLabel={tickIsHand ? 'Take back' : 'Tick as done'}
-        danger={tickIsHand}
+        title={{ present: 'Mark present?', undoFresh: 'Take the tick back?', absent: 'Mark absent?', undoHand: 'Take the tick back?', done: 'Tick this topic as done?' }[tickKind]}
+        body={tick ? {
+          present: `${tick.row.person.fullName} will be marked present at the class on ${tickClass ? formatDateKey(tickClass.date) : ''} (${tickTopicName}). Only this student changes. It shows H for ${HAND_MINUTES} minutes, then a green dot.`,
+          undoFresh: `${tick.row.person.fullName} goes back to not marked for "${tickTopicName}".`,
+          absent: `${tick.row.person.fullName} will be marked absent for "${tickTopicName}"${tickClass ? ` on ${formatDateKey(tickClass.date)}` : ''}. Only this student changes.`,
+          undoHand: `${tick.row.person.fullName} will no longer have "${tickTopicName}" done.`,
+          done: `Mark "${tickTopicName}" as done for ${tick.row.person.fullName}, for a special case such as catching up another way. This topic has no class yet.`,
+        }[tickKind] : ''}
+        confirmLabel={{ present: 'Mark present', undoFresh: 'Take back', absent: 'Mark absent', undoHand: 'Take back', done: 'Tick as done' }[tickKind]}
+        danger={tickKind === 'absent' || tickKind === 'undoFresh' || tickKind === 'undoHand'}
         onConfirm={doTick}
         onCancel={() => setTick(null)}
       />
     </div>
+  );
+}
+
+/**
+ * The class summary (Andy, 2026-12-01, 4A+B 5B 6A): pick a class, download one PDF (the summary, then a page per
+ * student) or Excel, and send each student their own transcript on WhatsApp.
+ */
+function ClassSummaryCard({ org, program, sessions, today }: { org: Organization; program: Program; sessions: ChurchEvent[]; today: string }) {
+  const toast = useToast();
+  const classes = useMemo(() => sessions.filter((s) => !s.deletedAt && s.date <= today).sort((a, b) => b.date.localeCompare(a.date)), [sessions, today]);
+  const [eventId, setEventId] = useState('');
+  const ev = classes.find((s) => s.id === eventId) ?? classes[0];
+  const [summary, setSummary] = useState<ClassSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [sent, setSent] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!open || !ev) return;
+    let stop = false;
+    setSummary(null);
+    setBusy(true);
+    loadClassSummary(org.id, ev.id).then((s) => { if (!stop) setSummary(s); }).catch((err) => toast.show(friendlyError(err))).finally(() => { if (!stop) setBusy(false); });
+    return () => { stop = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, ev?.id, org.id]);
+
+  async function download(kind: 'pdf' | 'xlsx') {
+    if (!summary) return;
+    try { downloadFile(kind === 'pdf' ? await classSummaryPdf(summary, org.name, program.name) : await classSummaryExcel(summary, org.name, program.name)); }
+    catch (err) { toast.show(friendlyError(err)); }
+  }
+  const send = (st: ClassSummary['students'][number]) => {
+    if (!summary) return;
+    window.open(whatsappLink(st.phone, transcriptMessage(st, summary.eventId, program.name, `${APP_URL}${st.link}`)), '_blank', 'noopener');
+    setSent((x) => new Set(x).add(`${summary.eventId}_${st.personId}`));
+  };
+
+  if (!classes.length) return null;
+  const tot = summary ? classTotals(summary) : null;
+  return (
+    <section className="card">
+      <details className="fold" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+        <summary><strong>Class summary and transcripts</strong> <span className="muted">· PDF, Excel and WhatsApp</span></summary>
+        <div className="stack">
+          <label className="field">
+            <span>Which class</span>
+            <select value={ev?.id ?? ''} onChange={(e) => setEventId(e.target.value)}>
+              {classes.map((s) => <option key={s.id} value={s.id}>{formatDateKey(s.date)} · {s.name}</option>)}
+            </select>
+          </label>
+          {busy && <p className="muted">Getting the class ready…</p>}
+          {summary && tot && (
+            <>
+              <p><strong>{tot.present} present</strong> · {tot.part} part · {tot.absent} absent{tot.waiting ? ` · ${tot.waiting} waiting` : ''}{tot.average != null ? ` · average in Meet ${tot.average}%` : ''}</p>
+              <div className="cleanup-head-actions class-actions">
+                <button type="button" className="btn btn-primary" onClick={() => void download('pdf')}>Download PDF</button>
+                <button type="button" className="btn" onClick={() => void download('xlsx')}>Excel</button>
+              </div>
+              <p className="muted small">The PDF has the class summary, then one page for each student. Send each student their own transcript on WhatsApp: the link opens their progress page, where they can save it as a PDF.</p>
+              <ul className="row-list">
+                {summary.students.map((st) => {
+                  const r = recordAt(st.transcript, summary.eventId);
+                  const key = `${summary.eventId}_${st.personId}`;
+                  return (
+                    <li key={st.personId} className="row">
+                      <span className="row-main">
+                        <span className="row-title">{st.transcript.name}</span>
+                        <span className={`row-detail${r?.late ? ' reg-hand' : ''}`}>
+                          {r ? RESULT_LABEL[r.result] : 'Absent'}{r?.percent != null ? ` · ${r.percent}%` : ''}{r?.from && r.to ? ` · ${r.from} to ${r.to}` : ''} · course {st.transcript.percent}%
+                        </span>
+                      </span>
+                      {!st.phone ? <span className="muted small">No phone</span> : st.stopped ? <span className="muted small">Stopped WhatsApp</span> : (
+                        <button type="button" className={`btn ${sent.has(key) ? 'btn-quiet' : ''}`} onClick={() => send(st)}>{sent.has(key) ? 'Sent ✓' : 'Send'}</button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      </details>
+    </section>
   );
 }
 

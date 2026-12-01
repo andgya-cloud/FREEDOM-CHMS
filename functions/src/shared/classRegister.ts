@@ -58,6 +58,9 @@ export const F252_SETUP: ProgramConfig = {
   classEnd: '21:00',
 };
 
+/** A hand tick shows H for this long (anyone who marks can take it back), then a green dot (Andy, 2026-12-01, 2A). */
+export const HAND_MINUTES = 5;
+
 /** Minutes the QR check-in opens before a planned class starts (Andy, 2026-12-01, 1A: none, opens at the start). */
 export const OPEN_BEFORE_MINUTES = 0;
 /** The QR code changes every minute (1A); a code stays good for a few minutes so typing the number has time. */

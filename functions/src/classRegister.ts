@@ -5,14 +5,16 @@ import { localDateKey, zonedParts, DEFAULT_TIME_ZONE } from './shared/datetime.j
 import { firstName, tidyName } from './shared/people.js';
 import { normalizePhone } from './shared/phone.js';
 import { attendanceIdFor, attended } from './shared/attendance.js';
-import { can, canAccessOrg } from './shared/permissions.js';
+import { can, canAccessOrg, canKeepAccounts } from './shared/permissions.js';
+import type { Timestamp } from 'firebase-admin/firestore';
 import { coverage, enrollmentIdFor, programSessionIdFor, type CompletionRule, type PlanEntry, type SessionLike, type Topic } from './shared/programs.js';
 import { meetPercent } from './shared/meetList.js';
 import { nameWords } from './shared/classList.js';
+import type { ClassRecord } from './shared/classRecord.js';
 import {
   CHECK_WORD_INPUT, classMinutes, classWords, END_WORD_INPUT, LATER_WORD_LABEL, LATER_WORDS, MEET_PASS_PERCENT, minutesLabel, wordTimes, type LaterWord,
 } from './shared/classRegister.js';
-import { codeWordFrom, CODE_WORD_INPUT, isWindowOpen, nextPlanned, ONLINE_LINK_INPUT, sameWord, percentOf, plannedOn, QR_SLOTS_GOOD, scanWindow, slotNow } from './shared/classRegister.js';
+import { codeWordFrom, CODE_WORD_INPUT, HAND_MINUTES, progressPath, isWindowOpen, nextPlanned, ONLINE_LINK_INPUT, sameWord, percentOf, plannedOn, QR_SLOTS_GOOD, scanWindow, slotNow } from './shared/classRegister.js';
 
 /**
  * The class register's QR check-in (Freedom 252, Andy 2026-11-09, 1A-7A). One callable, several actions:
@@ -28,6 +30,7 @@ import { codeWordFrom, CODE_WORD_INPUT, isWindowOpen, nextPlanned, ONLINE_LINK_I
  *     { action: 'meetNames', orgId }                          → Meet names already matched to students
  *     { action: 'meet', orgId, eventId, rows }                → the Google Meet list: time in class for each student
  *     { action: 'okMark', orgId, eventId, personId, ok }      → the leader keeps (or takes out) a check-in not seen in Meet
+ *     { action: 'handMark', orgId, eventId, personId, topicId, present } → a hand tick (H for 5 minutes, then a dot); only Andy/Doreen undo a dot
  *   public, after checking in:
  *     { action: 'word', orgId, eventId, k, token, word }      → the check word and the last word said later in class
  */
@@ -189,6 +192,46 @@ export const classRegister = onCall({ invoker: 'public', memory: '256MiB', timeo
       throw new HttpsError('permission-denied', 'You do not have permission to mark this register.');
     }
     return meetList(orgId, org.tz, text(d.eventId, 120), d.rows, caller.uid);
+  }
+
+  if (action === 'classSummary') {
+    // The class summary and each student's transcript (Andy, 2026-12-01, 4A+B 5B 6A): everyone on the register.
+    if (!can(caller.profile, 'attendance.write') || !can(caller.profile, 'people.read')) {
+      throw new HttpsError('permission-denied', 'You do not have permission to see this register.');
+    }
+    return classSummary(orgId, org, text(d.eventId, 120));
+  }
+
+  if (action === 'handMark') {
+    // Correcting the register by hand (Andy, 2026-12-01, 2A 3A): a tick marks that one student present at that one class
+    // and shows H for 5 minutes (anyone who marks can take it back), then a green dot. Only Mr Andrew or Doreen turn a
+    // green dot back to absent.
+    if (!can(caller.profile, 'attendance.write') || !can(caller.profile, 'programs.write')) {
+      throw new HttpsError('permission-denied', 'You do not have permission to mark this register.');
+    }
+    const eventId = text(d.eventId, 120), personId = text(d.personId, 60), topicId = text(d.topicId, 60);
+    if (!ID.test(eventId) || !ID.test(personId)) throw new HttpsError('invalid-argument', 'That class was not found.');
+    const base = `organizations/${orgId}`;
+    const ev = await db.doc(`${base}/events/${eventId}`).get();
+    if (!ev.exists || ev.get('deletedAt') != null || !ev.get('programId')) throw new HttpsError('not-found', 'That class was not found.');
+    const programId = String(ev.get('programId'));
+    const enrolRef = db.doc(`${base}/enrollments/${enrollmentIdFor(programId, personId)}`);
+    if (!(await enrolRef.get()).exists) throw new HttpsError('not-found', 'That student is not on this register.');
+    const ref = db.doc(`${base}/attendance/${attendanceIdFor(eventId, personId)}`);
+    const had = await ref.get();
+    const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: caller.uid };
+    if (d.present === true) {
+      const fields = { status: 'present', part: false, needsOk: false, deletedAt: null, deletedBy: null, handAt: FieldValue.serverTimestamp(), handBy: caller.uid, ...stamp };
+      if (had.exists) await ref.update({ ...fields, checkedInAt: had.get('checkedInAt') ?? FieldValue.serverTimestamp() });
+      else await ref.set({ ...registerMark(orgId, ev, programId, personId, 'present', caller.uid), ...fields });
+      return { ok: true };
+    }
+    const handAt = had.exists ? (had.get('handAt') as Timestamp | undefined) : undefined;
+    const fresh = !!handAt && Date.now() - handAt.toMillis() < HAND_MINUTES * 60_000;
+    if (!fresh && !canKeepAccounts(caller.profile)) throw new HttpsError('permission-denied', 'Only Mr Andrew or Doreen can change a green dot.');
+    if (had.exists) await ref.update({ status: 'absent', part: false, needsOk: false, handAt: null, okBy: null, ...stamp });
+    if (topicId && canKeepAccounts(caller.profile)) await enrolRef.update({ [`manualTopics.${topicId}`]: FieldValue.delete(), ...stamp });
+    return { ok: true };
   }
 
   if (action === 'okMark') {
@@ -538,24 +581,14 @@ async function progressPage(orgId: string, org: { name: string; tz: string }, to
     const meet = m.get('meet') as { percent: number; join: number | null; leave: number | null };
     return { percent: meet.percent, part: !!m.get('part'), from: meet.join != null ? minutesLabel(meet.join) : '', to: meet.leave != null ? minutesLabel(meet.leave) : '' };
   };
-  // Each class from the Google Meet list, newest first (Andy, 2026-12-01, 1A 2A 3A): joined, left, minutes, percent,
-  // rejoins, and how much of the course was covered by that day.
-  const covered = [...c.covered.values()].filter((d): d is string => typeof d === 'string');
-  const meetClasses = marks.filter((x) => x.get('meet') && x.get('deletedAt') == null).map((x) => {
-    const meet = x.get('meet') as { minutes?: number; percent: number; join: number | null; leave: number | null; rejoins?: number | null };
-    const date = String(x.get('date') ?? sessions.find((e) => e.id === x.get('eventId'))?.get('date') ?? '');
-    return {
-      date, from: meet.join != null ? minutesLabel(meet.join) : '', to: meet.leave != null ? minutesLabel(meet.leave) : '',
-      minutes: meet.minutes ?? null, percent: meet.percent, rejoins: meet.rejoins ?? null, late: meet.percent < MEET_PASS_PERCENT,
-      course: percentOf(covered.filter((d) => d <= date).length, c.total),
-    };
-  }).filter((m) => m.date).sort((a, b) => b.date.localeCompare(a.date));
+  // Every class so far, newest first, with the Google Meet details (Andy, 2026-12-01, 1A 2A 3A).
+  const classes = classRecords(org.tz, topics, sessions, marks, c);
   const plan = (program.get('plan') as PlanEntry[] | undefined) ?? [];
   const today = localDateKey(new Date(), org.tz);
   const next = nextPlanned(plan, today);
   return {
-    meetClasses,
-    church: org.name, programme: String(program.get('name') ?? ''), firstName: firstName(String(person.get('fullName') ?? '')),
+    classes,
+    church: org.name, programme: String(program.get('name') ?? ''), firstName: firstName(String(person.get('fullName') ?? '')), name: String(person.get('fullName') ?? ''),
     done: c.count, total: c.total, percent: percentOf(c.count, c.total), graduated: e.get('status') === 'completed' || c.complete,
     classTime: String(program.get('classStart') ?? ''),
     next: next ? { date: next.date, topic: topics.find((t) => t.id === next.topicId)?.name ?? '' } : null,
@@ -565,6 +598,84 @@ async function progressPage(orgId: string, org: { name: string; tz: string }, to
     }),
   };
 }
+
+/** One class: its details, and every student's transcript with that class in it (Andy, 2026-12-01). */
+async function classSummary(orgId: string, org: { name: string; tz: string }, eventId: string) {
+  if (!ID.test(eventId)) throw new HttpsError('invalid-argument', 'That class was not found.');
+  const base = `organizations/${orgId}`;
+  const ev = await db.doc(`${base}/events/${eventId}`).get();
+  if (!ev.exists || ev.get('deletedAt') != null || !ev.get('programId')) throw new HttpsError('not-found', 'That class was not found.');
+  const programId = String(ev.get('programId'));
+  const program = await db.doc(`${base}/programs/${programId}`).get();
+  if (!program.exists) throw new HttpsError('not-found', 'That programme was not found.');
+  const [enrolments, sessions, marks] = await Promise.all([
+    db.collection(`${base}/enrollments`).where('programId', '==', programId).get(),
+    db.collection(`${base}/events`).where('programId', '==', programId).get(),
+    db.collection(`${base}/attendance`).where('programId', '==', programId).get(),
+  ]);
+  const topics = (program.get('topics') as Topic[] | undefined) ?? [];
+  const rule = (program.get('completionRule') as CompletionRule | undefined) ?? { type: 'all_topics' };
+  const live = enrolments.docs.filter((e) => e.get('deletedAt') == null && e.get('status') !== 'dropped');
+  const people = await Promise.all(live.map((e) => db.doc(`${base}/people/${String(e.get('personId'))}`).get()));
+  const sessionDocs = sessions.docs.filter((e) => e.get('deletedAt') == null);
+  const sessionLike = sessionDocs.map((d) => ({ id: d.id, ...d.data() }) as SessionLike);
+  const key = await linkKey();
+  const students = live.map((e, i) => {
+    const person = people[i]!;
+    if (!person.exists || person.get('deletedAt') != null) return null;
+    const personId = String(e.get('personId'));
+    const mine = marks.docs.filter((m) => m.get('personId') === personId);
+    const manual = (e.get('manualTopics') as Record<string, string> | undefined) ?? null;
+    const c = coverage(topics, rule, sessionLike, mine.map((d) => ({ eventId: d.get('eventId'), status: d.get('status'), deletedAt: d.get('deletedAt') })), manual);
+    const classes = classRecords(org.tz, topics, sessionDocs, mine, c);
+    const name = String(person.get('fullName') ?? '');
+    return {
+      personId, phone: String(person.get('whatsapp') || person.get('phone') || ''), stopped: !!person.get('whatsappConsent.stoppedAt'),
+      link: progressPath(orgId, tokenFor(key, e.id)),
+      transcript: {
+        church: org.name, programme: String(program.get('name') ?? ''), name, done: c.count, total: c.total, percent: percentOf(c.count, c.total), classes,
+        topics: topics.map((t) => ({ name: t.name, done: c.covered.get(t.id) ?? null })),
+      },
+    };
+  }).filter((x): x is NonNullable<typeof x> => x !== null).sort((a, b) => a.transcript.name.localeCompare(b.transcript.name));
+  const ids = (ev.get('topicIds') as string[] | undefined) ?? [];
+  return {
+    eventId, date: String(ev.get('date')), topic: ids.map((id) => topics.find((t) => t.id === id)?.name).filter(Boolean).join(', '),
+    classTime: `${minutesLabel(classMinutes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }).start)} to ${minutesLabel(classMinutes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }).end)}`,
+    students,
+  };
+}
+
+/** A student's record at each class up to today, newest first (Andy, 2026-12-01). */
+function classRecords(tz: string, topics: Topic[], sessions: Snap[], marks: Snap[], c: { covered: Map<string, string>; total: number }): ClassRecord[] {
+  const today = localDateKey(new Date(), tz);
+  const covered = [...c.covered.values()];
+  return sessions
+    .filter((e) => e.get('deletedAt') == null && String(e.get('date') ?? '') <= today)
+    .map((e) => {
+      const date = String(e.get('date'));
+      const m = marks.find((x) => x.get('eventId') === e.id && x.get('deletedAt') == null);
+      const meet = (m?.get('meet') ?? null) as { minutes?: number; percent: number; join: number | null; leave: number | null; rejoins?: number | null } | null;
+      const present = !!m && attended(m.get('status'));
+      const hand = present && !!m!.get('handAt');
+      const result: ClassRecord['result'] = present ? (hand ? 'hand' : 'present') : m?.get('needsOk') ? 'wait' : m?.get('part') ? 'part' : 'absent';
+      const at = m?.get('checkedInAt') as Timestamp | null | undefined;
+      const words = (m?.get('words') ?? {}) as Record<string, unknown>;
+      const ids = (e.get('topicIds') as string[] | undefined) ?? [];
+      return {
+        eventId: e.id, date, topic: ids.map((id) => topics.find((t) => t.id === id)?.name).filter(Boolean).join(', ') || String(e.get('name') ?? ''),
+        result, checkIn: at && m?.get('method') === 'self' ? timeLabelIn(at.toDate(), tz) : '',
+        words: m?.get('online') ? { start: true, check: !!words.check, end: !!words.end } : null,
+        from: meet?.join != null ? minutesLabel(meet.join) : '', to: meet?.leave != null ? minutesLabel(meet.leave) : '',
+        minutes: meet?.minutes ?? null, percent: meet?.percent ?? null, rejoins: meet?.rejoins ?? null,
+        late: !!meet && meet.percent < MEET_PASS_PERCENT,
+        course: percentOf(covered.filter((d) => d <= date).length, c.total),
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+const timeLabelIn = (d: Date, tz: string) => { const p = zonedParts(d, tz); return minutesLabel(p.hour * 60 + p.minute); };
 
 interface ImportRow { name: string; phone: string; email: string; whatsapp: boolean; note: string }
 

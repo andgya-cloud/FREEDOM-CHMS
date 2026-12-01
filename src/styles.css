@@ -2792,6 +2792,9 @@ a.fin-chip:hover { background: #fdecea; }
 .class-meet-grid dt { font-size: .72rem; color: var(--muted); }
 .class-meet-grid dd { margin: 0; font-weight: 600; }
 .class-meet-note { margin: .5rem 0 0; font-size: .85rem; color: var(--gold-ink); }
+.class-meet-note.muted { color: var(--muted); }
+.class-meet-day.away { opacity: .8; }
+.class-meet-topic { margin: 0 0 .5rem; }
 .class-words { display: grid; gap: 8px; text-align: left; margin-top: 12px; }
 .class-words .chip-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .class-word-times { display: grid; gap: 10px; text-align: center; }

@@ -80,6 +80,8 @@ export const meetNames = (orgId: string) => call<{ names: Record<string, string>
 export interface MeetSave { name: string; personId: string; newName: boolean; skip: boolean; minutes: number; join: number | null; leave: number | null; percent?: number | null; rejoins?: number | null }
 export const saveMeetList = (orgId: string, eventId: string, rows: MeetSave[]) =>
   call<{ present: number; part: number; added: number; waiting: number; names: number }>({ action: 'meet', orgId, eventId, rows });
+export const handMark = (orgId: string, eventId: string, personId: string, topicId: string, present: boolean) =>
+  call<{ ok: boolean }>({ action: 'handMark', orgId, eventId, personId, topicId, present });
 export const okMark = (orgId: string, eventId: string, personId: string, ok: boolean) => call<{ ok: boolean }>({ action: 'okMark', orgId, eventId, personId, ok });
 
 /** A CSV line split on commas outside quotes. */
