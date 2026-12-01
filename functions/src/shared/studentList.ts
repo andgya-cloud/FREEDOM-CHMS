@@ -50,7 +50,15 @@ export function studentsFromPdf(rows: readonly (readonly StatementCell[])[]): St
   const headAt = rows.findIndex((r) => isHeaderRow(r.map((c) => c.text)));
   if (headAt < 0) return studentsFromLoosePdf(rows);
   const headRow = rows[headAt]!;
-  const cols = headRow.map((c) => ({ col: headerOf(c.text) ?? 'other', x: c.x0 })).sort((a, b) => a.x - b.x);
+  // Only the first Name column is the name: a second one ("Name in Meet") is not added to it (Andy, 2026-12-01).
+  let named = false;
+  const cols = [...headRow].sort((a, b) => a.x0 - b.x0).map((c) => {
+    let col: Col = headerOf(c.text) ?? 'other';
+    if (col === 'name') { if (named) col = 'other'; named = true; }
+    return { col, x: c.x0 };
+  });
+  // With no number, phone or email column there is no way to tell a wrapped line, so each line is one person.
+  const oneLineEach = !cols.some((c) => c.col === 'num' || c.col === 'phone' || c.col === 'email');
   const colAt = (x: number): Col => {
     let found: Col = cols[0]?.col ?? 'other';
     for (const c of cols) if (x >= c.x - 6) found = c.col;
@@ -67,7 +75,7 @@ export function studentsFromPdf(rows: readonly (readonly StatementCell[])[]): St
       parts[col] = tidyCell(`${parts[col] ?? ''} ${cell.text}`);
     }
     const startsNew = !!parts.num && /^\d+\.?$/.test(parts.num) || !!parts.email || (!!parts.phone && !!normalizePhone(parts.phone.replace(/\s/g, '').slice(0, 15)));
-    if (startsNew || !out.length) {
+    if (startsNew || oneLineEach || !out.length) {
       if (!parts.name) continue;
       out.push({ name: parts.name, phone: parts.phone ?? '', email: (parts.email ?? '').toLowerCase(), whatsapp: true, note: parts.note && parts.note !== '-' ? parts.note : '', contact: parts.contact ?? '' });
     } else {
@@ -78,7 +86,10 @@ export function studentsFromPdf(rows: readonly (readonly StatementCell[])[]): St
       if (parts.note && last.note) last.note = `${last.note} ${parts.note}`;
     }
   }
-  return out.map(({ contact, ...r }) => ({ ...r, note: r.note.replace(/^-\s*/, ''), whatsapp: prefersWhatsApp(contact) }));
+  return out
+    // A page footer ("Insight-IQ · Meet Attendance · generated 01/12/2026", "Page 1") is not a student.
+    .filter((r) => !/·|\bgenerated\b|^page \d+$/i.test(r.name))
+    .map(({ contact, ...r }) => ({ ...r, note: r.note.replace(/^-\s*/, ''), whatsapp: prefersWhatsApp(contact) }));
 }
 
 /** A PDF with no heading row: each line with a phone number or email is a student, the words before it the name. */

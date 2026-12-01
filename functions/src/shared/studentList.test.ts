@@ -24,3 +24,17 @@ describe('student lists (2026-11-09)', () => {
     expect(r).toEqual([{ name: 'Peter Gitau', phone: '0796 003 404', email: '', whatsapp: true, note: '' }]);
   });
 });
+
+describe('a Google Meet attendance PDF as a list of names (Andy, 2026-12-01)', () => {
+  it('reads one student per line and ignores the second Name column', () => {
+    const c = (text: string, x0: number) => ({ text, x0, x1: x0 + 20 });
+    const rows = [
+      [c('Tue, 1 Dec 2026 · 19:56–20:44 · 48 min', 10)],
+      [c('Name', 10), c('Status', 60), c('First joined', 80), c('Last left', 100), c('Minutes', 120), c('Attendance %', 140), c('Rejoins', 160), c('Name in Meet', 180)],
+      [c('Abigael Gitahi', 10), c('Guest', 60), c('20:14', 80), c('20:44', 100), c('29', 120), c('61%', 140), c('0', 160), c('Abigael Gitahi', 180)],
+      [c('ADHIAMBO BEATRICE', 10), c('Guest', 60), c('20:27', 80), c('20:44', 100), c('16', 120), c('34%', 140), c('0', 160), c('ADHIAMBO BEATRICE', 180)],
+      [c('Insight-IQ · Meet Attendance · generated 01/12/2026, 20:51:58', 10), c('Page 1', 200)],
+    ];
+    expect(studentsFromPdf(rows).map((r) => r.name)).toEqual(['Abigael Gitahi', 'ADHIAMBO BEATRICE']);
+  });
+});
