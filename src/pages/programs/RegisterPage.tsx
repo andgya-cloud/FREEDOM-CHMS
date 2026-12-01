@@ -116,10 +116,12 @@ function Register({ org, program }: { org: Organization; program: Program }) {
   }
 
   // The class a topic was taught at: the latest one up to today.
-  const classFor = (topicId: string) => sessions.filter((e) => !e.deletedAt && e.date <= today && (e.topicIds ?? []).includes(topicId))
+  // A class on the topic's planned day counts too, even if it was opened without the topic chosen.
+  const plannedDay = (topicId: string) => program.plan?.find((p) => p.topicId === topicId)?.date ?? null;
+  const classFor = (topicId: string) => sessions.filter((e) => !e.deletedAt && e.date <= today && ((e.topicIds ?? []).includes(topicId) || e.date === plannedDay(topicId)))
     .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
-  // Only the classes held so far, plus any topic already ticked (Andy, 2026-12-01, 5A).
-  const shown = topics.map((t, i) => ({ t, i })).filter(({ t, i }) => !!classFor(t.id) || rows.some((r) => r.cells[i]));
+  // The classes held so far: every topic whose planned day has come, plus any topic already marked (Andy, 2026-12-01, 5A).
+  const shown = topics.map((t, i) => ({ t, i })).filter(({ t, i }) => (plannedDay(t.id) ?? '9999') <= today || !!classFor(t.id) || rows.some((r) => r.cells[i]));
   const [tab, setTab] = useState<'register' | 'after' | 'students'>(() => {
     try { const v = localStorage.getItem('registerTab'); return v === 'after' || v === 'students' ? v : 'register'; } catch { return 'register'; }
   });
