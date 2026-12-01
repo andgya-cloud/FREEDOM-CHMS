@@ -194,6 +194,27 @@ export const classRegister = onCall({ invoker: 'public', memory: '256MiB', timeo
     return meetList(orgId, org.tz, text(d.eventId, 120), d.rows, caller.uid);
   }
 
+  if (action === 'setTopic') {
+    // The topic a class was taught (Andy, 2026-12-01): a class opened under the wrong topic is put right, and every
+    // mark at that class moves with it.
+    if (!can(caller.profile, 'attendance.write') || !can(caller.profile, 'programs.write')) {
+      throw new HttpsError('permission-denied', 'You do not have permission to change this class.');
+    }
+    const eventId = text(d.eventId, 120), topicId = text(d.topicId, 60);
+    if (!ID.test(eventId) || !topicId) throw new HttpsError('invalid-argument', 'That class was not found.');
+    const ref = db.doc(`organizations/${orgId}/events/${eventId}`);
+    const ev = await ref.get();
+    if (!ev.exists || ev.get('deletedAt') != null || !ev.get('programId')) throw new HttpsError('not-found', 'That class was not found.');
+    const program = await db.doc(`organizations/${orgId}/programs/${String(ev.get('programId'))}`).get();
+    const topics = (program.get('topics') as Topic[] | undefined) ?? [];
+    const topic = topics.find((t) => t.id === topicId);
+    if (!topic) throw new HttpsError('invalid-argument', 'That topic is not in this programme.');
+    const plan = ((program.get('plan') as PlanEntry[] | undefined) ?? []).find((p) => p.date === ev.get('date') && p.topicId === topicId);
+    const name = `${String(program.get('name') ?? '')} · ${plan ? `${plan.label.replace(/^Semester (\d) · /, 'Sem $1 ')}: ` : 'Make-up: '}${topic.name}`.slice(0, 120);
+    await ref.update({ topicIds: [topicId], name, updatedAt: FieldValue.serverTimestamp(), updatedBy: caller.uid });
+    return { ok: true };
+  }
+
   if (action === 'classSummary') {
     // The class summary and each student's transcript (Andy, 2026-12-01, 4A+B 5B 6A): everyone on the register.
     if (!can(caller.profile, 'attendance.write') || !can(caller.profile, 'people.read')) {

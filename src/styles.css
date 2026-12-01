@@ -2777,6 +2777,7 @@ a.fin-chip:hover { background: #fdecea; }
 .reg-dot.wait { background: var(--gold); }
 .reg-tabs { margin: .25rem 0 1rem; }
 .reg-tabs button + button { border-left: 1px solid var(--border); }
+.reg-who { text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .reg-col { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .reg-hand { color: rgb(176 137 52); font-weight: 700; }
 /* Freedom 252 Meet times (2026-11-24) */

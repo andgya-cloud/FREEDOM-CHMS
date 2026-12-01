@@ -6,7 +6,7 @@ import { usePeople, type Person } from '../../state/PeopleContext';
 import { useToast } from '../../state/ToastContext';
 import { useEnrollments, useProgramMarks, usePrograms, useProgramSessions, type Enrollment, type Program } from '../../state/usePrograms';
 import {
-  APP_URL, blankStudentsExcel, handMark, importStudents, keepStudent, meetNames, okMark, readTableFile, saveMeetList, progressLinks, readStudentsFile, registerExcel, registerPdf, removeStudent, tickTopic,
+  APP_URL, blankStudentsExcel, handMark, setClassTopic, importStudents, keepStudent, meetNames, okMark, readTableFile, saveMeetList, progressLinks, readStudentsFile, registerExcel, registerPdf, removeStudent, tickTopic,
   type GridRow, type StudentImportRow,
 } from '../../lib/classRegister';
 import { downloadFile } from '../../lib/givingPdf';
@@ -138,6 +138,8 @@ function Register({ org, program }: { org: Organization; program: Program }) {
   const waitingAt = (personId: string, topicId: string) => sessions.find((e) => (e.topicIds ?? []).includes(topicId)
     && marks.some((m) => m.personId === personId && m.eventId === e.id && !m.deletedAt && m.needsOk)) ?? null;
 
+  const [removing, setRemoving] = useState<Row | null>(null);
+
   function doTick() {
     if (!tick) return;
     const t = topics[tick.topicIndex]!;
@@ -204,7 +206,9 @@ function Register({ org, program }: { org: Organization; program: Program }) {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.enrollment.id}>
-                      <th className="reg-name" scope="row">{r.person.fullName}</th>
+                      <th className="reg-name" scope="row">
+                        {canWrite ? <button type="button" className="reg-col reg-who" onClick={() => setRemoving(r)}>{r.person.fullName}</button> : r.person.fullName}
+                      </th>
                       {shown.map(({ t, i }) => {
                         const c = r.cells[i] ?? null;
                         const dot = c === 'class' || c === 'hand';
@@ -232,6 +236,7 @@ function Register({ org, program }: { org: Organization; program: Program }) {
 
       {tab === 'after' && (
         <>
+          {canWrite && can('attendance.write') && <ClassTopics org={org} program={program} sessions={sessions} today={today} />}
           {can('attendance.write') && <ClassChecks rows={rows} sessions={sessions} today={today} />}
           {canWrite && can('attendance.write') && <MeetUpload org={org} program={program} rows={rows} sessions={sessions} today={today} />}
           {can('attendance.write') && <ClassSummaryCard org={org} program={program} sessions={sessions} today={today} />}
@@ -280,6 +285,15 @@ function Register({ org, program }: { org: Organization; program: Program }) {
         </>
       )}
 
+      <ConfirmDialog
+        open={!!removing}
+        title="Take off this register?"
+        body={removing ? `${removing.person.fullName.slice(0, 80)}${removing.person.fullName.length > 80 ? '…' : ''} will be taken off ${program.name} (enrolled by mistake). Their marks stay in the bin for 30 days.` : ''}
+        confirmLabel="Take off"
+        danger
+        onConfirm={() => { if (removing) void removeStudent(org.id, removing.enrollment.id).then(() => toast.show('Taken off the register')).catch((err) => toast.show(friendlyError(err))); setRemoving(null); }}
+        onCancel={() => setRemoving(null)}
+      />
       <ConfirmDialog
         open={!!tick}
         title={{ present: 'Mark present?', undoFresh: 'Take the tick back?', absent: 'Mark absent?', undoHand: 'Mark absent?', done: 'Tick this topic as done?', ok: 'Count this check-in?' }[tickKind]}
@@ -540,6 +554,53 @@ function AddStudents({ org, program }: { org: Organization; program: Program }) 
             {result.problems.map((p) => <p key={p} className="small">{p}</p>)}
           </div>
         )}
+      </details>
+    </section>
+  );
+}
+
+/**
+ * The topic each class was taught (Andy, 2026-12-01): a class opened under the wrong topic shows the planned one
+ * and is put right with one tap; its marks move with it.
+ */
+function ClassTopics({ org, program, sessions, today }: { org: Organization; program: Program; sessions: ChurchEvent[]; today: string }) {
+  const toast = useToast();
+  const held = sessions.filter((s) => !s.deletedAt && s.date <= today);
+  if (!held.length) return null;
+  const nameOf = (id: string | undefined) => {
+    const i = program.topics.findIndex((t) => t.id === id);
+    return i < 0 ? 'No topic' : `${i + 1}. ${program.topics[i]!.name}`;
+  };
+  const wrong = held.filter((s) => {
+    const planned = program.plan?.find((p) => p.date === s.date);
+    return planned && !(s.topicIds ?? []).includes(planned.topicId);
+  });
+  const change = (eventId: string, topicId: string) =>
+    setClassTopic(org.id, eventId, topicId).then(() => toast.show(`Topic set to ${nameOf(topicId)}`)).catch((err) => toast.show(friendlyError(err)));
+  return (
+    <section className="card">
+      <details className="fold" open={wrong.length ? true : undefined}>
+        <summary><strong>Class topics</strong> <span className="muted">· {wrong.length ? `${wrong.length} to check` : 'all match the plan'}</span></summary>
+        {wrong.map((s) => {
+          const planned = program.plan!.find((p) => p.date === s.date)!;
+          return (
+            <div key={s.id} className="notice notice-warn">
+              <p><strong>{formatDateKey(s.date)}</strong> is saved as <strong>{nameOf(s.topicIds?.[0])}</strong>, but the plan says <strong>{nameOf(planned.topicId)}</strong>.</p>
+              <button type="button" className="btn btn-primary" onClick={() => void change(s.id, planned.topicId)}>Change to {nameOf(planned.topicId)}</button>
+            </div>
+          );
+        })}
+        <ul className="row-list">
+          {held.map((s) => (
+            <li key={s.id} className="row">
+              <span className="row-main"><span className="row-title">{formatDateKey(s.date)}</span></span>
+              <select value={s.topicIds?.[0] ?? ''} aria-label={`Topic for ${formatDateKey(s.date)}`} onChange={(e) => void change(s.id, e.target.value)}>
+                {!s.topicIds?.[0] && <option value="" disabled>Choose…</option>}
+                {program.topics.map((t, i) => <option key={t.id} value={t.id}>{i + 1}. {t.name}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
       </details>
     </section>
   );
