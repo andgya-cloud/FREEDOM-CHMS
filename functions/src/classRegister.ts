@@ -538,19 +538,9 @@ function mark(orgId: string, ev: Snap, personId: string, online = false) {
 async function finish(orgId: string, programId: string, personId: string, fullName: string, program: Snap, ev: Snap, already: boolean, added: boolean, classSecret: string | null = null, tz = DEFAULT_TIME_ZONE) {
   const { c } = await progressOf(orgId, programId, personId, program);
   const key = await linkKey();
-  // Online classes: the student's own key for the later words, and when they come (2A).
-  let later = null;
-  if (classSecret) {
-    const times = wordTimes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(classSecret, CHECK_WORD_INPUT));
-    const got = ((await db.doc(`organizations/${orgId}/attendance/${attendanceIdFor(ev.id, personId)}`).get()).get('words') as Record<string, unknown> | undefined) ?? {};
-    const p = zonedParts(new Date(), tz);
-    const now = p.hour * 60 + p.minute;
-    later = {
-      token: markTokenFor(classSecret, ev.id, personId),
-      words: LATER_WORDS.map((w: LaterWord) => ({ kind: w, label: LATER_WORD_LABEL[w], got: !!got[w], over: false })),
-      endLabel: minutesLabel(times.end.say),
-    };
-  }
+  // Only the first code word now (Andy, 2026-12-01, 4A): the Google Meet list shows who stayed.
+  void classSecret; void tz;
+  const later = null;
   return {
     later,
     ok: true, already, added, firstName: firstName(fullName), topic: topicNames(program, (ev.get('topicIds') as string[] | undefined) ?? []),

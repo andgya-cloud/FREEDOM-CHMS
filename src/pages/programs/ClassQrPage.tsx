@@ -62,7 +62,7 @@ function QrScreen({ org, program }: { org: Organization; program: Program }) {
 
   async function copyLink() {
     if (!online) return;
-    const text = `Check in for ${program.name} (${topic?.name ?? ''}): ${online.link}\nType your phone number and the code word I say in class. Keep the page open: I will say two more words later.`;
+    const text = `Check in for ${program.name} (${topic?.name ?? ''}): ${online.link}\nType your phone number and the code word I say in class.`;
     try { await navigator.clipboard.writeText(text); toast.show('Copied. Paste it in the Google Meet chat.'); }
     catch { window.prompt('Copy this and paste it in the Meet chat:', text); }
   }
@@ -145,16 +145,14 @@ function QrScreen({ org, program }: { org: Organization; program: Program }) {
                 <h2>Online class (Google Meet)</h2>
                 <button type="button" className="btn btn-primary btn-lg" onClick={() => void copyLink()}>Copy check-in link</button>
                 <p className="small muted">Paste it in the Meet chat. Students tap it, type their phone number and the code word.</p>
-                <p className="small muted">Keep this screen to yourself. Say each word out loud; never type it in the chat.</p>
+                <p className="small muted">Keep this screen to yourself. Say the word out loud; never type it in the chat.</p>
                 <div className="class-word-times">
-                  {([['First word', online.word], ['Check word', online.check], ['Last word', online.end]] as const).map(([label, w]) => (
-                    <div key={label}>
-                      <p className="class-word-label">{label}</p>
-                      <p className="class-word">{w}</p>
-                    </div>
-                  ))}
+                  <div>
+                    <p className="class-word-label">Code word</p>
+                    <p className="class-word">{online.word}</p>
+                  </div>
                 </div>
-                <p className="small muted">Say each word whenever you like during the class. Every word works until midnight today.</p>
+                <p className="small muted">After class, upload the Google Meet list on the Register: it shows who stayed and for how long.</p>
               </div>
             )}
             {!showQr ? (

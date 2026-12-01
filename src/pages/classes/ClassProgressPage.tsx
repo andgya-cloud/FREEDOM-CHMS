@@ -4,7 +4,7 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
 import { formatDateKey } from '../../../functions/src/shared/datetime';
 import { clockLabel, MEET_PASS_PERCENT } from '../../../functions/src/shared/classRegister';
-import { RESULT_LABEL, wordsLabel, type ClassRecord } from '../../../functions/src/shared/classRecord';
+import { RESULT_LABEL, type ClassRecord } from '../../../functions/src/shared/classRecord';
 import { downloadFile } from '../../lib/givingPdf';
 
 type Progress = {
@@ -61,7 +61,6 @@ export function ClassProgressPage() {
                 {m.result !== 'absent' && (
                   <dl className="class-meet-grid">
                     {m.checkIn && <div><dt>Checked in</dt><dd>{m.checkIn}</dd></div>}
-                    {m.words && <div><dt>Code words</dt><dd>{wordsLabel(m.words)}</dd></div>}
                     {m.from && <div><dt>First joined</dt><dd>{m.from}</dd></div>}
                     {m.to && <div><dt>Last left</dt><dd>{m.to}</dd></div>}
                     {m.minutes != null && <div><dt>Minutes</dt><dd>{m.minutes}</dd></div>}

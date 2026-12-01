@@ -3,7 +3,7 @@ import writeXlsxFile from 'write-excel-file';
 import { functions } from '../firebase';
 import { formatDateKey } from '../../functions/src/shared/datetime';
 import { POWERED_BY, stampPoweredBy } from '../../functions/src/shared/poweredBy';
-import { RESULT_LABEL, wordsLabel, type ClassRecord, type StudentTranscript } from '../../functions/src/shared/classRecord';
+import { RESULT_LABEL, type ClassRecord, type StudentTranscript } from '../../functions/src/shared/classRecord';
 import { MEET_PASS_PERCENT } from '../../functions/src/shared/classRegister';
 
 /**
@@ -45,7 +45,6 @@ export function classTotals(s: ClassSummary) {
   };
 }
 
-const wordsCount = (w: ClassRecord['words']) => (w ? `${[w.start, w.check, w.end].filter(Boolean).length} of 3` : '-');
 const pctText = (p: number | null) => (p == null ? '-' : `${p}%`);
 const safe = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -90,8 +89,8 @@ function drawStudent(pdf: Pdf, t: StudentTranscript, focus: string | null) {
     pdf.setTextColor(...(attendedResult(rec) ? GREEN : GOLD));
     pdf.text(RESULT_LABEL[rec.result], W - x0 - 5, y + 8, { align: 'right' });
     const boxes: [string, string][] = [
-      ['Checked in', rec.checkIn || '-'], ['Code words', wordsCount(rec.words)], ['First joined', rec.from || '-'],
-      ['Last left', rec.to || '-'], ['Minutes', rec.minutes == null ? '-' : String(rec.minutes)], ['Attendance', pctText(rec.percent)],
+      ['Checked in', rec.checkIn || '-'], ['First joined', rec.from || '-'], ['Last left', rec.to || '-'],
+      ['Minutes', rec.minutes == null ? '-' : String(rec.minutes)], ['Attendance', pctText(rec.percent)],
       ['Rejoins', rec.rejoins == null ? '-' : String(rec.rejoins)], ['Course covered', `${rec.course}%`],
     ];
     const cols = 4, bw = (W - x0 * 2 - 10) / cols;
@@ -156,7 +155,7 @@ function drawSummary(pdf: Pdf, s: ClassSummary, church: string, programme: strin
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8); pdf.setTextColor(...MUTED); pdf.text(label, bx + 4, 30.5);
     pdf.setFont('helvetica', 'bold'); pdf.setFontSize(14); pdf.setTextColor(...INK); pdf.text(value, bx + 4, 38);
   });
-  const cols: [string, number][] = [['#', 8], ['Student', 60], ['Result', 44], ['Checked in', 20], ['Code words', 20], ['First joined', 20], ['Last left', 18], ['Minutes', 16], ['Attendance', 20], ['Rejoins', 15], ['Course', 16]];
+  const cols: [string, number][] = [['#', 8], ['Student', 66], ['Result', 48], ['Checked in', 22], ['First joined', 22], ['Last left', 18], ['Minutes', 16], ['Attendance', 20], ['Rejoins', 15], ['Course', 16]];
   const header = (y: number) => {
     pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8); pdf.setTextColor(...INK);
     let x = x0; for (const [h, w] of cols) { pdf.text(h, x + 1, y); x += w; }
@@ -168,13 +167,13 @@ function drawSummary(pdf: Pdf, s: ClassSummary, church: string, programme: strin
     if (y > H - 16) { pdf.addPage('a4', 'landscape'); head(); y = header(28); }
     const r = recordAt(st.transcript, s.eventId);
     if (n % 2 === 0) { pdf.setFillColor(246, 244, 238); pdf.rect(x0, y - 3.8, W - x0 * 2, 5.6, 'F'); }
-    const cells = [String(n + 1), st.transcript.name, r ? RESULT_LABEL[r.result] : 'Absent', r?.checkIn || '-', wordsCount(r?.words ?? null), r?.from || '-', r?.to || '-',
+    const cells = [String(n + 1), st.transcript.name, r ? RESULT_LABEL[r.result] : 'Absent', r?.checkIn || '-', r?.from || '-', r?.to || '-',
       r?.minutes == null ? '-' : String(r.minutes), pctText(r?.percent ?? null), r?.rejoins == null ? '-' : String(r.rejoins), `${st.transcript.percent}%`];
     let x = x0;
     cells.forEach((c, i) => {
       const [, w] = cols[i]!;
       pdf.setFont('helvetica', i === 1 ? 'bold' : 'normal'); pdf.setFontSize(8.3);
-      pdf.setTextColor(...(i === 2 ? (attendedResult(r) ? GREEN : r?.result === 'absent' || !r ? MUTED : GOLD) : i === 8 && r?.late ? GOLD : INK));
+      pdf.setTextColor(...(i === 2 ? (attendedResult(r) ? GREEN : r?.result === 'absent' || !r ? MUTED : GOLD) : i === 7 && r?.late ? GOLD : INK));
       pdf.text((pdf.splitTextToSize(c, w - 2) as string[])[0] ?? '', x + 1, y);
       x += w;
     });
@@ -217,15 +216,15 @@ export async function classSummaryExcel(s: ClassSummary, church: string, program
   const sheet: Cell[][] = [
     [bx(`${church} · ${programme} class summary · ${formatDateKey(s.date)}`)], [tx(`${s.topic} · ${s.classTime}`)],
     [tx(`On the register ${tot.onRegister} · Present ${tot.present} · Part ${tot.part} · Absent ${tot.absent} · Waiting ${tot.waiting}${tot.average == null ? '' : ` · Average in Meet ${tot.average}%`}`)], [],
-    ['Student', 'Result', 'Checked in', 'Code words', 'First joined', 'Last left', 'Minutes', 'Attendance %', 'Rejoins', 'Course covered %', 'Topics done'].map(bx),
+    ['Student', 'Result', 'Checked in', 'First joined', 'Last left', 'Minutes', 'Attendance %', 'Rejoins', 'Course covered %', 'Topics done'].map(bx),
     ...s.students.map((st) => {
       const r = recordAt(st.transcript, s.eventId);
-      return [tx(st.transcript.name), tx(r ? RESULT_LABEL[r.result] : 'Absent'), tx(r?.checkIn ?? ''), tx(wordsLabel(r?.words ?? null)), tx(r?.from ?? ''), tx(r?.to ?? ''),
+      return [tx(st.transcript.name), tx(r ? RESULT_LABEL[r.result] : 'Absent'), tx(r?.checkIn ?? ''), tx(r?.from ?? ''), tx(r?.to ?? ''),
         nx(r?.minutes ?? null), nx(r?.percent ?? null), nx(r?.rejoins ?? null), nx(st.transcript.percent), tx(`${st.transcript.done} of ${st.transcript.total}`)];
     }),
     [], [tx(POWERED_BY)],
   ];
-  const blob = await writeXlsxFile(sheet as never, { columns: [30, 24, 11, 11, 12, 10, 9, 13, 9, 16, 12].map((width) => ({ width })) } as never) as unknown as Blob;
+  const blob = await writeXlsxFile(sheet as never, { columns: [30, 24, 11, 12, 10, 9, 13, 9, 16, 12].map((width) => ({ width })) } as never) as unknown as Blob;
   return new File([blob], `${safe(programme)}-class-summary-${s.date}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
@@ -239,7 +238,6 @@ export function transcriptMessage(st: SummaryStudent, eventId: string, programme
   else {
     lines.push(`• Result: ${RESULT_LABEL[r.result]}`);
     if (r.checkIn) lines.push(`• Checked in: ${r.checkIn}`);
-    if (r.words) lines.push(`• Code words: ${wordsLabel(r.words)}`);
     if (r.from && r.to) lines.push(`• In the Meet: ${r.from} to ${r.to}${r.minutes != null ? `, ${r.minutes} min` : ''}`);
     if (r.percent != null) lines.push(`• Attendance: ${r.percent}%`);
     if (r.rejoins != null) lines.push(`• Rejoins: ${r.rejoins}`);

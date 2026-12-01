@@ -623,18 +623,17 @@ export const MANUAL_TOPICS: ManualTopic[] = [
  {
   "id": "c-f252-list",
   "part": "church",
-  "title": "Freedom 252: mark a class from a list",
-  "purpose": "Mark a whole class at once from a list of names, for example a list someone typed or saved as PDF.",
+  "title": "Freedom 252: after class",
+  "purpose": "Mark the class from the Google Meet list, check the summary and send each student their transcript.",
   "who": "Pastor, Admin, the class leader",
-  "where": "Freedom 252, Register, Mark a class from a list",
+  "where": "Freedom 252, Register, After class",
   "steps": [
-   "On the register, open **Mark a class from a list** and choose **Which class**.",
-   "Press **Choose the list** and pick the PDF or Excel file of names.",
-   "Check **Who it is** for each name. Names that match one student are filled in; choose the right student where it says **Please check**, or **Leave out**.",
-   "A name that is nobody on the register can be added as **New**.",
-   "Press **Save** to mark them present."
+   "On the register, open the **After class** tab.",
+   "**① Upload the Google Meet list**: choose the class, press **Choose the Meet file** and pick the PDF from Meet Attendance. Match any names it asks about, then **Save**.",
+   "**② Check the class summary**: choose the class and press **Download PDF** (the summary, then a page for each student) or **Excel**.",
+   "**③ Send transcripts on WhatsApp**: press **Send** next to each student."
   ],
-  "see": "How many were marked present, and anyone who was already marked.",
+  "see": "Present, part of the class and absent for the class, and each student's report on WhatsApp.",
   "img": "/manual/c-f252-list.jpg",
   "wide": false,
   "path": "/programs/church/freedom_252/register"

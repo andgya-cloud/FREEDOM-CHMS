@@ -2774,6 +2774,10 @@ a.fin-chip:hover { background: #fdecea; }
 .reg-cell.class { background: rgb(31 122 77 / .12); border-color: transparent; }
 .reg-cell.hand { background: rgb(176 137 52 / .14); border-color: transparent; }
 .reg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--green); vertical-align: middle; }
+.reg-dot.wait { background: var(--gold); }
+.reg-tabs { margin: .25rem 0 1rem; }
+.reg-tabs button + button { border-left: 1px solid var(--border); }
+.reg-col { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .reg-hand { color: rgb(176 137 52); font-weight: 700; }
 /* Freedom 252 Meet times (2026-11-24) */
 .reg-cell.part { background: rgb(176 137 52 / .10); border-style: dashed; border-color: var(--gold); font-size: .62rem; color: var(--gold-ink); }
