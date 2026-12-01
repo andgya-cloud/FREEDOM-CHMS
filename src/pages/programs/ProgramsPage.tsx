@@ -4,6 +4,7 @@ import { useAuth } from '../../state/AuthContext';
 import { usePeople } from '../../state/PeopleContext';
 import { useToast } from '../../state/ToastContext';
 import type { Organization } from '../../state/OrgContext';
+import { AddStudent } from '../../components/AddStudent';
 import {
   useAllGroupMembers,
   useAllTeamMembers,
@@ -81,6 +82,7 @@ function Programs({ org }: { org: Organization }) {
           <h2>Discipleship</h2>
           {canSetUp && programs.length > 0 && <Link className="btn btn-quiet" to={`/programs/${org.id}/new`}>New programme</Link>}
         </div>
+        {canWrite && <AddStudent org={org} programs={programs.filter((p) => p.active)} />}
         {loading && programs.length === 0 ? <p className="muted">Loading…</p> : programs.length === 0 ? (
           <div className="card">
             <p>No programmes yet at {org.name}.</p>

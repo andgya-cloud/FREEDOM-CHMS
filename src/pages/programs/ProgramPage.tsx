@@ -15,7 +15,8 @@ import {
   type Enrollment,
   type Program,
 } from '../../state/usePrograms';
-import { addCohort, enrol, startProgramSession } from '../../lib/programWrites';
+import { addCohort, startProgramSession } from '../../lib/programWrites';
+import { AddStudent } from '../../components/AddStudent';
 import { friendlyError } from '../../lib/errors';
 import { useSavedMessage } from '../../lib/useSavedMessage';
 import { PersonPicker } from '../../components/PersonPicker';
@@ -74,7 +75,7 @@ function ProgramView({ org, program }: { org: Organization; program: Program }) 
   const { can } = useAuth();
   const { byId } = usePeople();
   const { cohorts } = useCohorts(org.id, program.id);
-  const { enrollments, all } = useEnrollments(org.id, { programId: program.id });
+  const { enrollments } = useEnrollments(org.id, { programId: program.id });
   const { sessions } = useProgramSessions(org.id, program.id);
   const marks = useProgramMarks(org.id, program.id);
   const [cohortFilter, setCohortFilter] = useState<string>('all');
@@ -139,6 +140,7 @@ function ProgramView({ org, program }: { org: Organization; program: Program }) 
           <h2>Students</h2>
           <span className="muted small">{counts.active} enrolled · {counts.completed} {program.completedLabel.toLowerCase()}</span>
         </div>
+        {canWrite && <AddStudent org={org} programs={[program]} />}
         <div className="segmented wrap" role="group" aria-label="Show">
           {(['active', 'completed', 'dropped'] as const).map((s) => (
             <button key={s} type="button" className={statusFilter === s ? 'on' : ''} onClick={() => setStatusFilter(s)}>
@@ -175,7 +177,6 @@ function ProgramView({ org, program }: { org: Organization; program: Program }) 
             ))}
           </ul>
         )}
-        {canWrite && <EnrolSomeone org={org} program={program} cohorts={cohorts.filter((c) => c.active)} all={all} />}
       </section>
 
       <section className="card">
@@ -327,42 +328,6 @@ function NewCohort({ org, program, onDone }: { org: Organization; program: Progr
         <button type="button" className="btn btn-quiet" onClick={onDone}>Cancel</button>
         <button type="submit" className="btn btn-primary" disabled={!name.trim()}>Add cohort</button>
       </div>
-    </form>
-  );
-}
-
-function EnrolSomeone({ org, program, cohorts, all }: { org: Organization; program: Program; cohorts: Cohort[]; all: Enrollment[] }) {
-  const toast = useToast();
-  const saved = useSavedMessage();
-  const [who, setWho] = useState<{ id: string | null; name: string }>({ id: null, name: '' });
-  const [chosen, setCohortId] = useState<string | null | undefined>(undefined);
-  const cohortId = chosen === undefined ? cohorts[0]?.id ?? null : chosen;
-  const existing = who.id ? all.find((e) => e.personId === who.id) : undefined;
-  const alreadyIn = existing && !existing.deletedAt && existing.status !== 'dropped';
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!who.id || alreadyIn) return;
-    enrol(org.id, program.id, who.id, cohortId, localDateKey(new Date(), org.timeZone), existing)
-      .catch((err) => toast.show(friendlyError(err)));
-    toast.show(saved(`${who.name} enrolled in ${program.name}`));
-    setWho({ id: null, name: '' });
-  }
-
-  return (
-    <form className="form enrol-form" onSubmit={submit}>
-      <PersonPicker label="Enrol someone" value={who} onChange={setWho} orgId={org.id} hint="Type a name or phone number." />
-      {alreadyIn && <p className="hint">{who.name} is already in {program.name}.</p>}
-      {cohorts.length > 0 && (
-        <label className="field">
-          <span>Cohort</span>
-          <select value={cohortId ?? ''} onChange={(e) => setCohortId(e.target.value || null)}>
-            {cohorts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            <option value="">No cohort (joins any class)</option>
-          </select>
-        </label>
-      )}
-      <button type="submit" className="btn" disabled={!who.id || !!alreadyIn}>Enrol</button>
     </form>
   );
 }

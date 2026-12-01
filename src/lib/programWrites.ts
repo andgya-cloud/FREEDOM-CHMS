@@ -15,6 +15,7 @@ import {
   type Weekday,
 } from '../../functions/src/shared/programs';
 import type { Cohort, Enrollment, Group, Program } from '../state/usePrograms';
+import { firstName } from '../../functions/src/shared/people';
 
 /**
  * Writes for programmes, Dream Team and Freedom Groups. Like everything
@@ -64,6 +65,33 @@ export function enrol(orgId: string, programId: string, personId: string, cohort
     orgId, programId, personId, cohortId, status: 'active', enrolledDate: date,
     completedDate: null, completedAuto: false, topicsCovered: [], notes: '', ...createStamps(),
   }));
+}
+
+/**
+ * Add a new student (Andy, 2026-12-01, 2A 3A 4A): someone not yet in People is
+ * added as a Regular with just a name and phone, and enrolled, in one write.
+ */
+export function addNewStudent(orgId: string, programId: string, cohortId: string | null, date: string, input: { fullName: string; phone: string | null }) {
+  const batch = writeBatch(db);
+  const personRef = doc(collection(db, 'organizations', orgId, 'people'));
+  batch.set(personRef, {
+    fullName: input.fullName,
+    phone: input.phone,
+    whatsapp: input.phone,
+    whatsappConsent: { given: false, date: null, recordedBy: null },
+    status: 'regular',
+    firstVisitDate: null,
+    orgId,
+    firstName: firstName(input.fullName),
+    possibleDuplicateIds: [],
+    customFields: {},
+    ...createStamps(),
+  });
+  batch.set(ref(orgId, 'enrollments', enrollmentIdFor(programId, personRef.id)), {
+    orgId, programId, personId: personRef.id, cohortId, status: 'active', enrolledDate: date,
+    completedDate: null, completedAuto: false, topicsCovered: [], notes: '', ...createStamps(),
+  });
+  return { id: personRef.id, synced: trackWrite(batch.commit()) };
 }
 
 /** Staff can complete, drop or re-activate an enrolment by hand; the server then leaves it alone. */
