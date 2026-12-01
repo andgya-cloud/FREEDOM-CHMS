@@ -44,3 +44,21 @@ describe('Google Meet attendance lists (2026-11-24)', () => {
     expect(() => readMeetList([['a', 'b']], S, E)).toThrow(/Name/);
   });
 });
+
+describe('the Meet Attendance PDF (Andy, 2026-12-01)', () => {
+  it('takes the list’s own minutes, percent and rejoins', async () => {
+    const { readMeetList } = await import('./meetList.js');
+    const rows = [
+      ['Tue, 1 Dec 2026 · 19:56–20:44 · 48 min'],
+      ['Name', 'Status', 'First joined', 'Last left', 'Minutes', 'Attendance %', 'Rejoins', 'Name in Meet'],
+      ['Amos Muya', 'Guest', '20:00', '20:44', '43', '90%', '1', 'Amos Muya'],
+      ['ADHIAMBO BEATRICE', 'Guest', '20:27', '20:44', '16', '34%', '0', 'ADHIAMBO BEATRICE'],
+      ['Insight-IQ · Meet Attendance · generated 01/12/2026, 20:51:58', 'Page 1'],
+    ];
+    const p = readMeetList(rows, 20 * 60, 21 * 60);
+    expect(p).toEqual([
+      { name: 'Amos Muya', minutes: 43, join: 1200, leave: 1244, percent: 90, rejoins: 1 },
+      { name: 'ADHIAMBO BEATRICE', minutes: 16, join: 1227, leave: 1244, percent: 34, rejoins: 0 },
+    ]);
+  });
+});

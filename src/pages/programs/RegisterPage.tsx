@@ -637,7 +637,7 @@ function MeetUpload({ org, program, rows, sessions, today }: { org: Organization
     try {
       const r = await saveMeetList(org.id, ev.id, list.map((m) => ({
         name: m.name, personId: m.pick === 'new' || m.pick === 'skip' ? '' : m.pick, newName: m.pick === 'new', skip: m.pick === 'skip',
-        minutes: m.minutes, join: m.join, leave: m.leave,
+        minutes: m.minutes, join: m.join, leave: m.leave, percent: m.percent ?? null, rejoins: m.rejoins ?? null,
       })));
       setResult(r);
       setList(null);
@@ -649,8 +649,8 @@ function MeetUpload({ org, program, rows, sessions, today }: { org: Organization
   return (
     <section className="card">
       <details className="fold" open={list || result ? true : undefined}>
-        <summary><strong>Google Meet list</strong> <span className="muted">· time in class from the Meet Attendance file</span></summary>
-        <p className="muted small">After class, save the list from the Meet Attendance extension and upload it here. Time between {minutesLabel(start)} and {minutesLabel(end)} counts; {MEET_PASS_PERCENT}% or more counts the topic. Names you match are remembered for next time.</p>
+        <summary><strong>Google Meet list</strong> <span className="muted">· PDF, Excel or CSV from Meet Attendance</span></summary>
+        <p className="muted small">After class, save the list from the Meet Attendance extension (PDF, Excel or CSV) and upload it here. The PDF's own minutes and percent are used; {MEET_PASS_PERCENT}% or more counts the topic. Names you match are remembered for next time.</p>
         <div className="stack">
           <label className="field">
             <span>Which class</span>
@@ -661,7 +661,7 @@ function MeetUpload({ org, program, rows, sessions, today }: { org: Organization
           <div className="cleanup-head-actions class-actions">
             <label className="btn btn-primary">
               {busy && !list ? 'Reading…' : 'Choose the Meet file'}
-              <input type="file" className="visually-hidden" accept=".xlsx,.csv,text/csv" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+              <input type="file" className="visually-hidden" accept=".xlsx,.csv,text/csv,.pdf,application/pdf" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           </div>
         </div>
@@ -673,12 +673,12 @@ function MeetUpload({ org, program, rows, sessions, today }: { org: Organization
                 <thead><tr><th className="reg-name">In the Meet as</th><th>Time</th><th>Who it is</th><th /></tr></thead>
                 <tbody>
                   {list.map((m, i) => {
-                    const pct = meetPercent(m.minutes, start, end);
+                    const pct = m.percent ?? meetPercent(m.minutes, start, end);
                     return (
                       <tr key={i} className={m.pick === 'skip' ? 'muted' : ''}>
                         <td className="reg-name">{m.name}</td>
                         <td className={pct >= MEET_PASS_PERCENT ? 'small' : 'small reg-hand'}>
-                          {m.join != null && m.leave != null ? `${minutesLabel(m.join)} to ${minutesLabel(m.leave)} · ` : ''}{pct}%
+                          {m.join != null && m.leave != null ? `${minutesLabel(m.join)} to ${minutesLabel(m.leave)} · ` : ''}{m.minutes} min · {pct}%{m.rejoins ? ` · rejoined ${m.rejoins}` : ''}
                         </td>
                         <td>
                           <select value={m.pick} aria-label={`Who ${m.name} is`} className={m.pick === '' ? 'input-bad' : ''} onChange={(e) => choose(i, e.target.value)}>

@@ -367,7 +367,7 @@ async function laterWord(request: CallableRequest, orgId: string, org: { tz: str
 /** Each Meet name to its student, remembered for the next class (4A). */
 const meetKey = (name: string) => nameWords(name).join('_').slice(0, 120) || createHash('sha256').update(name).digest('hex').slice(0, 24);
 
-interface MeetRow { name: string; personId: string; newName: boolean; skip: boolean; minutes: number; join: number | null; leave: number | null }
+interface MeetRow { name: string; personId: string; newName: boolean; skip: boolean; minutes: number; join: number | null; leave: number | null; percent: number | null; rejoins: number | null }
 
 /**
  * The Google Meet list after class (Andy, 2026-11-24, 3A 4A 5A): the leader has matched each Meet name to a student
@@ -391,6 +391,7 @@ async function meetList(orgId: string, tz: string, eventId: string, raw: unknown
     return {
       name: tidyName(text(o.name, 120)), personId: text(o.personId, 60), newName: o.newName === true, skip: o.skip === true,
       minutes: num(o.minutes, 0, end - start) ?? 0, join: num(o.join, 0, 1440), leave: num(o.leave, 0, 1440),
+      percent: num(o.percent, 0, 100), rejoins: num(o.rejoins, 0, 99),
     };
   }).filter((r) => r.name.length >= 2);
 
@@ -399,7 +400,7 @@ async function meetList(orgId: string, tz: string, eventId: string, raw: unknown
   const earlier = (await db.collection(`${base}/events`).where('programId', '==', programId).get()).docs
     .filter((e) => e.get('deletedAt') == null && String(e.get('date')) < String(ev.get('date')));
   // One student can be on the list under two names (phone and laptop): their best one counts.
-  const best = new Map<string, { minutes: number; join: number | null; leave: number | null; names: string[] }>();
+  const best = new Map<string, { minutes: number; join: number | null; leave: number | null; names: string[]; percent: number | null; rejoins: number | null }>();
   const result = { present: 0, part: 0, added: 0, waiting: 0, names: 0 };
 
   for (const r of rows) {
@@ -425,8 +426,10 @@ async function meetList(orgId: string, tz: string, eventId: string, raw: unknown
     await db.doc(`${base}/meetNames/${meetKey(r.name)}`).set({ name: r.name, personId, updatedAt: FieldValue.serverTimestamp(), updatedBy: uid });
     result.names++;
     const b = best.get(personId);
-    if (!b) best.set(personId, { minutes: r.minutes, join: r.join, leave: r.leave, names: [r.name] });
+    if (!b) best.set(personId, { minutes: r.minutes, join: r.join, leave: r.leave, names: [r.name], percent: r.percent, rejoins: r.rejoins });
     else {
+      b.percent = b.percent == null ? r.percent : r.percent == null ? b.percent : Math.max(b.percent, r.percent);
+      b.rejoins = b.rejoins == null ? r.rejoins : r.rejoins == null ? b.rejoins : b.rejoins + r.rejoins;
       b.minutes = Math.min(end - start, Math.max(b.minutes, r.minutes));
       b.join = b.join == null ? r.join : r.join == null ? b.join : Math.min(b.join, r.join);
       b.leave = b.leave == null ? r.leave : r.leave == null ? b.leave : Math.max(b.leave, r.leave);
@@ -437,9 +440,10 @@ async function meetList(orgId: string, tz: string, eventId: string, raw: unknown
   const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: uid };
   for (const [personId, b] of best) {
     const batch = db.batch();
-    const percent = meetPercent(b.minutes, start, end);
+    // The list's own percent when it has one (Andy, 2026-12-01, 1A: out of how long the Meet ran).
+    const percent = b.percent ?? meetPercent(b.minutes, start, end);
     const pass = percent >= MEET_PASS_PERCENT;
-    const meet = { minutes: b.minutes, percent, join: b.join, leave: b.leave, names: b.names.slice(0, 5) };
+    const meet = { minutes: b.minutes, percent, join: b.join, leave: b.leave, rejoins: b.rejoins, names: b.names.slice(0, 5) };
     const enrolRef = db.doc(`${base}/enrollments/${enrollmentIdFor(programId, personId)}`);
     const enrolment = await enrolRef.get();
     if (!enrolment.exists) {
@@ -534,10 +538,23 @@ async function progressPage(orgId: string, org: { name: string; tz: string }, to
     const meet = m.get('meet') as { percent: number; join: number | null; leave: number | null };
     return { percent: meet.percent, part: !!m.get('part'), from: meet.join != null ? minutesLabel(meet.join) : '', to: meet.leave != null ? minutesLabel(meet.leave) : '' };
   };
+  // Each class from the Google Meet list, newest first (Andy, 2026-12-01, 1A 2A 3A): joined, left, minutes, percent,
+  // rejoins, and how much of the course was covered by that day.
+  const covered = [...c.covered.values()].filter((d): d is string => typeof d === 'string');
+  const meetClasses = marks.filter((x) => x.get('meet') && x.get('deletedAt') == null).map((x) => {
+    const meet = x.get('meet') as { minutes?: number; percent: number; join: number | null; leave: number | null; rejoins?: number | null };
+    const date = String(x.get('date') ?? sessions.find((e) => e.id === x.get('eventId'))?.get('date') ?? '');
+    return {
+      date, from: meet.join != null ? minutesLabel(meet.join) : '', to: meet.leave != null ? minutesLabel(meet.leave) : '',
+      minutes: meet.minutes ?? null, percent: meet.percent, rejoins: meet.rejoins ?? null, late: meet.percent < MEET_PASS_PERCENT,
+      course: percentOf(covered.filter((d) => d <= date).length, c.total),
+    };
+  }).filter((m) => m.date).sort((a, b) => b.date.localeCompare(a.date));
   const plan = (program.get('plan') as PlanEntry[] | undefined) ?? [];
   const today = localDateKey(new Date(), org.tz);
   const next = nextPlanned(plan, today);
   return {
+    meetClasses,
     church: org.name, programme: String(program.get('name') ?? ''), firstName: firstName(String(person.get('fullName') ?? '')),
     done: c.count, total: c.total, percent: percentOf(c.count, c.total), graduated: e.get('status') === 'completed' || c.complete,
     classTime: String(program.get('classStart') ?? ''),

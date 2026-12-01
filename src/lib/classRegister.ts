@@ -77,7 +77,7 @@ export const markFromList = (orgId: string, programId: string, date: string, row
 
 /** The Google Meet list (Andy, 2026-11-24, 3A 4A 5A). */
 export const meetNames = (orgId: string) => call<{ names: Record<string, string> }>({ action: 'meetNames', orgId }).then((r) => r.names);
-export interface MeetSave { name: string; personId: string; newName: boolean; skip: boolean; minutes: number; join: number | null; leave: number | null }
+export interface MeetSave { name: string; personId: string; newName: boolean; skip: boolean; minutes: number; join: number | null; leave: number | null; percent?: number | null; rejoins?: number | null }
 export const saveMeetList = (orgId: string, eventId: string, rows: MeetSave[]) =>
   call<{ present: number; part: number; added: number; waiting: number; names: number }>({ action: 'meet', orgId, eventId, rows });
 export const okMark = (orgId: string, eventId: string, personId: string, ok: boolean) => call<{ ok: boolean }>({ action: 'okMark', orgId, eventId, personId, ok });
@@ -101,9 +101,11 @@ function csvRows(text: string): string[][] {
   return rows;
 }
 
-/** Any Excel or CSV file as rows of text. Times in Excel come back as clock text ("20:04:31"), not as dates. */
+/** Any Excel, CSV or PDF table as rows of text. Times in Excel come back as clock text ("20:04:31"), not as dates. */
 export async function readTableFile(file: File): Promise<string[][]> {
   if (/\.(csv|txt)$/i.test(file.name) || file.type === 'text/csv') return csvRows(await file.text());
+  // The Meet Attendance PDF (Andy, 2026-12-01): its table read from the page text.
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return (await import('./bankStatementFile')).pdfTextRows(file);
   const { default: readXlsxFile } = await import('read-excel-file');
   const pad = (n: number) => String(n).padStart(2, '0');
   return (await readXlsxFile(file)).map((r) => r.map((c) => {

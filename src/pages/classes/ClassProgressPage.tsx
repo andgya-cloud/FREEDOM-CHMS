@@ -8,6 +8,7 @@ import { clockLabel } from '../../../functions/src/shared/classRegister';
 type Progress = {
   church: string; programme: string; firstName: string; done: number; total: number; percent: number; graduated: boolean;
   classTime: string; next: { date: string; topic: string } | null;
+  meetClasses?: { date: string; from: string; to: string; minutes: number | null; percent: number; rejoins: number | null; late: boolean; course: number }[];
   topics: { name: string; label: string; planned: string | null; done: string | null; byHand: boolean; time?: { percent: number; part: boolean; from: string; to: string } | null }[];
 };
 
@@ -37,6 +38,24 @@ export function ClassProgressPage() {
       <p className="muted">{p.done} of {p.total} topics done{p.graduated ? ' · Ready to graduate 🎓' : ''}</p>
       {p.next && !p.graduated && <p className="notice">Next class: <strong>{formatDateKey(p.next.date)}{time ? `, ${time}` : ''}</strong> · {p.next.topic}</p>}
       {left.length > 0 && !p.graduated && <p className="muted small">Missed a topic? Ask the class leader about a make-up class. Every topic is needed to graduate.</p>}
+      {(p.meetClasses?.length ?? 0) > 0 && (
+        <section className="class-meet" aria-label="My Google Meet record">
+          <h2>My Google Meet record</h2>
+          {p.meetClasses!.map((m) => (
+            <div key={m.date} className={m.late ? 'class-meet-day late' : 'class-meet-day'}>
+              <p className="class-meet-date"><strong>{formatDateKey(m.date)}</strong><span>{m.percent}% of the class</span></p>
+              <dl className="class-meet-grid">
+                <div><dt>First joined</dt><dd>{m.from || '–'}</dd></div>
+                <div><dt>Last left</dt><dd>{m.to || '–'}</dd></div>
+                <div><dt>Minutes</dt><dd>{m.minutes ?? '–'}</dd></div>
+                <div><dt>Rejoins</dt><dd>{m.rejoins ?? '–'}</dd></div>
+                <div><dt>Course covered</dt><dd>{m.course}%</dd></div>
+              </dl>
+              {m.late && <p className="class-meet-note">Below 75%. Please be on time next time and stay to the end.</p>}
+            </div>
+          ))}
+        </section>
+      )}
       <ol className="class-topics">
         {p.topics.map((t) => (
           <li key={t.name} className={t.done ? 'done' : ''}>
@@ -44,11 +63,6 @@ export function ClassProgressPage() {
             <span>
               <strong>{t.name}</strong>
               <small className="muted">{t.done ? `Done ${formatDateKey(t.done)}${t.byHand ? ' (caught up)' : ''}` : t.planned ? `${t.label} · ${formatDateKey(t.planned)}` : 'Still to do'}</small>
-              {t.time && (
-                <small className={t.time.part ? 'class-time part' : 'class-time'}>
-                  In class {t.time.from && t.time.to ? `${t.time.from} to ${t.time.to} · ` : ''}{t.time.percent}%{t.time.part ? ': part of the class, so this topic is still open. Ask about a make-up class.' : ''}
-                </small>
-              )}
             </span>
           </li>
         ))}
