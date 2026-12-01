@@ -99,7 +99,7 @@ function openNow(ev: Snap, program: Snap, tz: string): { open: boolean; why: str
   const plan = (program.get('plan') as PlanEntry[] | undefined) ?? [];
   if (!plannedOn(plan, today)) return { open: true, why: '' };
   const p = zonedParts(new Date(), tz);
-  const cfg = { classStart: program.get('classStart'), classEnd: program.get('classEnd') };
+  const cfg = { id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') };
   return isWindowOpen(cfg, p.hour * 60 + p.minute)
     ? { open: true, why: '' }
     : { open: false, why: `Check-in for this class is open from ${scanWindow(cfg).label}.` };
@@ -352,7 +352,7 @@ async function laterWord(request: CallableRequest, orgId: string, org: { tz: str
   const p = zonedParts(new Date(), org.tz);
   const now = p.hour * 60 + p.minute;
   const words = wordsOf(key);
-  const times = wordTimes({ classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(key, CHECK_WORD_INPUT));
+  const times = wordTimes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(key, CHECK_WORD_INPUT));
   const typed = text(d.word, 30);
   const kind = LATER_WORDS.find((w) => sameWord(typed, words[w]));
   if (!kind) {
@@ -388,7 +388,7 @@ async function meetList(orgId: string, tz: string, eventId: string, raw: unknown
   const program = await db.doc(`${base}/programs/${programId}`).get();
   if (!Array.isArray(raw) || raw.length === 0) throw new HttpsError('invalid-argument', 'The list is empty.');
   if (raw.length > 400) throw new HttpsError('invalid-argument', 'The list is too long.');
-  const { start, end } = classMinutes({ classStart: program.get('classStart'), classEnd: program.get('classEnd') });
+  const { start, end } = classMinutes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') });
   const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : null);
   const rows: MeetRow[] = raw.map((r) => {
     const o = (r ?? {}) as Record<string, unknown>;
@@ -498,7 +498,7 @@ async function finish(orgId: string, programId: string, personId: string, fullNa
   // Online classes: the student's own key for the later words, and when they come (2A).
   let later = null;
   if (classSecret) {
-    const times = wordTimes({ classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(classSecret, CHECK_WORD_INPUT));
+    const times = wordTimes({ id: program.id, classStart: program.get('classStart'), classEnd: program.get('classEnd') }, hmac(classSecret, CHECK_WORD_INPUT));
     const got = ((await db.doc(`organizations/${orgId}/attendance/${attendanceIdFor(ev.id, personId)}`).get()).get('words') as Record<string, unknown> | undefined) ?? {};
     const p = zonedParts(new Date(), tz);
     const now = p.hour * 60 + p.minute;

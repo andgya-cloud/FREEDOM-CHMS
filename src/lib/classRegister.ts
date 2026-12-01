@@ -56,7 +56,7 @@ export const codeFor = async (key: string, slot = slotNow()) => (await hmacHex(k
 export const onlineCodeFor = async (key: string) => (await hmacHex(key, ONLINE_LINK_INPUT)).slice(0, 12);
 export const codeWordFor = async (key: string) => codeWordFrom(await hmacHex(key, CODE_WORD_INPUT));
 /** All three words of a class and when the later two are said (Andy, 2026-11-24, 2A). */
-export async function classWordsFor(key: string, program: Pick<Program, 'classStart' | 'classEnd'>) {
+export async function classWordsFor(key: string, program: Pick<Program, 'id' | 'classStart' | 'classEnd'>) {
   const [a, b, c] = await Promise.all([hmacHex(key, CODE_WORD_INPUT), hmacHex(key, CHECK_WORD_INPUT), hmacHex(key, END_WORD_INPUT)]);
   return { words: classWords(a, b, c), times: wordTimes(program, b) };
 }

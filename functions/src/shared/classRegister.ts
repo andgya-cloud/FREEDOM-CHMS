@@ -58,8 +58,8 @@ export const F252_SETUP: ProgramConfig = {
   classEnd: '21:00',
 };
 
-/** Minutes the QR check-in opens before a planned class starts (2A). */
-export const OPEN_BEFORE_MINUTES = 30;
+/** Minutes the QR check-in opens before a planned class starts (Andy, 2026-12-01, 1A: none, opens at the start). */
+export const OPEN_BEFORE_MINUTES = 0;
 /** The QR code changes every minute (1A); a code stays good for a few minutes so typing the number has time. */
 export const QR_SLOT_SECONDS = 60;
 export const QR_SLOTS_GOOD = 4;
@@ -86,11 +86,19 @@ export const plannedOn = (plan: readonly PlanEntry[] | undefined, date: string) 
 export const nextPlanned = (plan: readonly PlanEntry[] | undefined, date: string) =>
   [...(plan ?? [])].sort((a, b) => a.date.localeCompare(b.date)).find((p) => p.date >= date) ?? null;
 
+type ClassTimes = Pick<ProgramConfig, 'classStart' | 'classEnd'> & { id?: string };
+/**
+ * Freedom 252 always runs 8pm to 9pm (Andy, 2026-12-01, 4A), even where an older setup saved 10pm as the end.
+ */
+export const timesOf = (program: ClassTimes): Pick<ProgramConfig, 'classStart' | 'classEnd'> =>
+  program.id === F252_ID ? { classStart: F252_SETUP.classStart, classEnd: F252_SETUP.classEnd } : program;
+
 /**
  * Whether scanning is open for a planned class at a local time of day (minutes since midnight):
- * from 30 minutes before the start until the class ends (2A). Make-up classes are open all that day.
+ * from the start until the class ends (8pm to 9pm for Freedom 252; Andy, 2026-12-01). Make-up classes are open all that day.
  */
-export function scanWindow(program: Pick<ProgramConfig, 'classStart' | 'classEnd'>): { from: number; to: number; label: string } {
+export function scanWindow(given: ClassTimes): { from: number; to: number; label: string } {
+  const program = timesOf(given);
   const start = minutesOf(program.classStart, 20 * 60);
   const end = Math.max(minutesOf(program.classEnd, start + 120), start + 30);
   const from = Math.max(0, start - OPEN_BEFORE_MINUTES);
@@ -98,8 +106,8 @@ export function scanWindow(program: Pick<ProgramConfig, 'classStart' | 'classEnd
   return { from, to: end, label: `${fmt(from)} to ${fmt(end)}` };
 }
 
-export function isWindowOpen(program: Pick<ProgramConfig, 'classStart' | 'classEnd'>, minutesNow: number): boolean {
-  const w = scanWindow(program);
+export function isWindowOpen(given: ClassTimes, minutesNow: number): boolean {
+  const w = scanWindow(given);
   return minutesNow >= w.from && minutesNow <= w.to;
 }
 
@@ -170,7 +178,8 @@ export function classWords(startHex: string, checkHex: string, endHex: string): 
  * secret, so nobody knows it in advance; it is taken for 10 minutes. The last word from 15 minutes before the end
  * until 5 minutes after.
  */
-export function wordTimes(program: Pick<ProgramConfig, 'classStart' | 'classEnd'>, checkHex: string): Record<LaterWord, { say: number; from: number; to: number }> {
+export function wordTimes(given: ClassTimes, checkHex: string): Record<LaterWord, { say: number; from: number; to: number }> {
+  const program = timesOf(given);
   const start = minutesOf(program.classStart, 20 * 60);
   const end = Math.max(minutesOf(program.classEnd, start + 60), start + 30);
   const endSay = end - 15;
@@ -180,7 +189,8 @@ export function wordTimes(program: Pick<ProgramConfig, 'classStart' | 'classEnd'
 }
 
 export const minutesLabel = (m: number) => clockLabel(`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`);
-export const classMinutes = (program: Pick<ProgramConfig, 'classStart' | 'classEnd'>) => {
+export const classMinutes = (given: ClassTimes) => {
+  const program = timesOf(given);
   const start = minutesOf(program.classStart, 20 * 60);
   return { start, end: Math.max(minutesOf(program.classEnd, start + 60), start + 30) };
 };

@@ -9,12 +9,17 @@ describe('Freedom 252 calendar', () => {
     expect(nextPlanned(F252_PLAN, '2026-12-02')?.date).toBe('2027-01-05');
     expect(F252_TOPICS[23]!.name).toBe("The Leader's Prayer Life");
   });
-  it('opens scanning 30 minutes before 8pm until the class ends at 9pm', () => {
+  it('opens scanning at 8pm until the class ends at 9pm (Andy, 2026-12-01)', () => {
     const cfg = { classStart: F252_SETUP.classStart, classEnd: F252_SETUP.classEnd };
-    expect(scanWindow(cfg).label).toBe('7:30pm to 9:00pm');
+    expect(scanWindow(cfg).label).toBe('8:00pm to 9:00pm');
     expect(isWindowOpen(cfg, 21 * 60 + 1)).toBe(false);
-    expect(isWindowOpen(cfg, 19 * 60 + 29)).toBe(false);
-    expect(isWindowOpen(cfg, 19 * 60 + 30)).toBe(true);
+    expect(isWindowOpen(cfg, 19 * 60 + 59)).toBe(false);
+    expect(isWindowOpen(cfg, 20 * 60)).toBe(true);
+    expect(isWindowOpen(cfg, 21 * 60)).toBe(true);
+    // an older Freedom 252 setup saved 10pm as the end: still 8 to 9
+    const old = { id: 'freedom_252', classStart: '20:00', classEnd: '22:00' };
+    expect(scanWindow(old).label).toBe('8:00pm to 9:00pm');
+    expect(isWindowOpen(old, 21 * 60 + 30)).toBe(false);
     expect(isWindowOpen(cfg, 22 * 60 + 1)).toBe(false);
     expect(clockLabel('09:05')).toBe('9:05am');
   });
