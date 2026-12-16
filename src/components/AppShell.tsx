@@ -19,6 +19,7 @@ import { FINANCE_ROLE_ID, isHopeHelperRole, TEACHER_ROLE_ID, isDirectorProfile, 
 import { InventoryDueBanner } from '../pages/inventory/InventoryBanner';
 import { AiDot } from './Ai';
 import { roleRedirect } from '../lib/roleAccess';
+import { SpeakUpCard } from './SpeakUpCount';
 import { setReviewing } from '../lib/errors';
 import { ReviewerReminder } from './ReviewerReminder';
 import { JustAskAndy } from './JustAskAndy';
@@ -89,6 +90,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Each person sees only their own work (Andy, 2026-11-01, 8A): an usher Sunday and People, finance Giving and Petty Cash.
   const usher = profile?.roleId === USHER_ROLE_ID;
   const finance = profile?.roleId === FINANCE_ROLE_ID;
+  // Speak up on everyone's first page (Andy, 2026-12-16): ushers, finance and signatories start on another page than Today.
+  const landing = !current ? null : isLimited ? limitedJobs[0]?.to ?? null : usher && church ? '/attendance' : finance && church ? '/giving'
+    : profile?.roleId === SIGNATORY_ROLE_ID && ['college', 'church_campus', 'ministry'].includes(current.type) ? pettyCashBase(current.type) : null;
+  const speakHere = landing && location.pathname === landing ? <div className="speak-landing"><SpeakUpCard orgId={current?.id} /></div> : null;
   const churchTabs = church && full ? (
     <nav className="tabbar" aria-label="Main">
       {!usher && !finance && (
@@ -375,7 +380,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               : <img className="org-mark org-mark-hope" src="/org/hope-centre-logo.png" alt="Freedom Hope Center, OneChild" width={73} height={90} />}
           </header>
           {notices}
-          <main className="main">{children}</main>
+          <main className="main">{speakHere}{children}</main>
           <JustAskAndy />
         </div>
       </div>
@@ -392,7 +397,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <SyncBadge />
       </header>
       {notices}
-      <main className="main">{children}</main>
+      <main className="main">{speakHere}{children}</main>
       <JustAskAndy />
       {tabs}
     </div>

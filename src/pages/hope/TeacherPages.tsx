@@ -1,3 +1,4 @@
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../state/AuthContext';
@@ -119,6 +120,7 @@ export function TeacherHome({ org }: { org: Organization }) {
     <div className="page narrow hp-home">
       <h1 className="hp-greet">{timeGreeting(tz)}{firstNameOf(profile?.displayName) ? `, ${firstNameOf(profile?.displayName)}` : ''} 👋</h1>
       <p className="tc-role">{stone && <Stone c={stone} size={22} />}{teacherLabel(mine)}</p>
+      <SpeakUpCard orgId={org.id} />
       <Link to="/hope/register?d=today" className="hp-big">
         <span className="hp-ico" aria-hidden="true">✅</span>
         <span><b>Mark the {classes} register</b><span>{h.loading ? '…' : total === 0 ? 'No children in your class yet' : marked === total ? `All ${total} marked. Well done!` : `${marked} of ${total} marked today`}</span></span>

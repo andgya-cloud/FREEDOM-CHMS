@@ -1,3 +1,4 @@
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../state/AuthContext';
@@ -60,6 +61,7 @@ function HelperHome({ org }: { org: Organization }) {
     <div className="page narrow hp-home">
       <HelperGuide open={guide} onClose={() => setGuide(false)} />
       <h1 className="hp-greet">{timeGreeting(tz)}{firstNameOf(profile?.displayName) ? `, ${firstNameOf(profile?.displayName)}` : ''} 👋</h1>
+      <SpeakUpCard orgId={org.id} />
       {mine ? (
         <div className="card hp-here"><span aria-hidden="true">✅</span><span><b>You arrived at {mine.t}</b><span className="small muted">Thank you for serving today.</span></span></div>
       ) : (
@@ -115,6 +117,7 @@ function LeaderToday({ org }: { org: Organization }) {
           <FirstRunChecklist variant="scene" />
         </div>
       </section>
+      <SpeakUpCard orgId={org.id} />
 
       {openDay && <LiveBoard org={org} h={h} days={days} helpers={helpers} meals={meals} clubsToday={clubsToday} clubDays={clubs.days} marker={marker} />}
       {/* Each class teacher's marks, live (Andy, 2026-11-22, 4A). */}
