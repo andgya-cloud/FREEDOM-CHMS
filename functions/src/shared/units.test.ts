@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXAM_SETTINGS, DEFAULT_EXAM_WEIGHTS, examSettingsWithDefaults, honoursFor, type ExamSheet } from './exams';
 import { finalResult, semesterFromSheets } from './examResults';
 import {
-  ADIA_UNITS, atcNumber, attachmentUnit, dmyDashes, monthYearUpper, creditPoints, guessUnitDept, matchUnit, normCode, sheetsThatDontFit, unitContext, unitDeptOf, unitProblem, unitsFor, unitsMissing, type UnitDept,
+  ADIA_UNITS, atcNumber, attachmentUnit, dmyDashes, monthYearUpper, creditPoints, guessUnitDept, matchUnit, normCode, sheetsThatDontFit, unitContext, unitDeptOf, unitProblem, unitsFor, unitsMissing, unitsWithDefaults, type UnitDept,
 } from './units';
 
 const sheet = (id: string, courseName: string, courseId: string | null, semester: 1 | 2, marks: Record<string, number> = {}, extra: Partial<ExamSheet> = {}): ExamSheet => ({
@@ -68,7 +68,8 @@ describe('units list', () => {
     expect(out).toHaveLength(3);
     const missing = unitsMissing(sheets, ADIA_UNITS, [{ id: 'fd', dept: 'fashion' }, { id: 'cos', dept: 'cosmetology' }]);
     expect(missing.filter((m) => m.courseId === 'fd')).toHaveLength(8);
-    expect(missing.some((m) => m.courseId === 'cos')).toBe(false);
+    // Hair Dressing is no Cosmetology unit, so all 17 (16 COS units and ATT 100) are still needed.
+    expect(missing.filter((m) => m.courseId === 'cos')).toHaveLength(17);
     expect(missing.filter((m) => m.courseId == null).map((m) => m.unit.code)).not.toContain('AFLT 100');
   });
 
@@ -87,5 +88,26 @@ describe('units list', () => {
     const ctx = unitContext(ADIA_UNITS, deptOf);
     expect(semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx, [att]).points).toBe(Math.round((60 * 12.1 + 80 * 25) / 37.1 * 100) / 100);
     expect(semesterFromSheets([], { id: 'f', courseId: 'fd' }, 2, 39, ctx, [att]).points).toBe(null);
+  });
+
+  it('has the Cosmetology units and matches the old Cosmetology sheets', () => {
+    const cos = ADIA_UNITS.filter((x) => x.dept === 'cosmetology');
+    expect(cos.filter((x) => x.semester === 1).map((x) => x.code)).toEqual(['COS 100', 'COS 101', 'COS 102', 'COS 103', 'COS 110', 'COS 104']);
+    expect(cos.filter((x) => x.semester === 2)).toHaveLength(11);
+    expect(attachmentUnit(ADIA_UNITS, 'cosmetology')?.credit).toBe(20);
+    const m = (name: string, semester: 1 | 2) => matchUnit({ courseId: 'cos', courseName: name, semester }, 'cosmetology', ADIA_UNITS)?.unit.code ?? null;
+    expect([m('Make up', 1), m('Makeup', 1), m('Hair Colour', 2), m('Barbering', 2), m('Manicure & Pedicure', 1), m('cos 203', 2), m('Hair Dressing', 1)])
+      .toEqual(['COS 104', 'COS 104', 'COS 204', 'COS 200', 'COS 102', 'COS 203', null]);
+    // Wash and Blow-dry / Wash and Setting: "Wash" alone fits two units, so it is not guessed.
+    expect(m('Wash', 2)).toBeNull();
+  });
+
+  it('adds Cosmetology to a units list saved before it came, and keeps what was saved', () => {
+    const saved = ADIA_UNITS.filter((x) => x.dept !== 'cosmetology').map((x) => (x.code === 'COP 101' ? { ...x, credit: 2 } : x));
+    const out = unitsWithDefaults(saved);
+    expect(out.filter((x) => x.dept === 'cosmetology')).toHaveLength(17);
+    expect(out.find((x) => x.code === 'COP 101')?.credit).toBe(2);
+    const edited = [...saved, { ...ADIA_UNITS.find((x) => x.code === 'COS 100')! }];
+    expect(unitsWithDefaults(edited).filter((x) => x.dept === 'cosmetology')).toHaveLength(1);
   });
 });

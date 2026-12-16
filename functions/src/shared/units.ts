@@ -78,6 +78,26 @@ export const ADIA_UNITS: UnitItem[] = [
   u('FBSS 101', 'Food and Beverage Sales & Service', 'theory', 'hospitality', 2, 0.9),
   u('FBSS 100', 'Food and Beverage Sales & Service', 'practical', 'hospitality', 2, 7.6),
   u('ATT 100', 'Industrial Attachment', 'attachment', 'hospitality', 2, 25, { hours: 250 }),
+
+  // Cosmetology (Andy, 2026-12-16, 1A-6A): one line per unit, credits and hours blank until a transcript
+  // gives them. The list printed COS 103 twice; Eyebrow Shaping takes COS 110 until the principal changes it.
+  u('COS 100', 'Hygiene and Sanitation', 'unit', 'cosmetology', 1, null),
+  u('COS 101', 'Professional Image', 'unit', 'cosmetology', 1, null),
+  u('COS 102', 'Manicure and Pedicure', 'unit', 'cosmetology', 1, null),
+  u('COS 103', 'Anatomy of the Skin', 'unit', 'cosmetology', 1, null),
+  u('COS 110', 'Eyebrow Shaping', 'unit', 'cosmetology', 1, null),
+  u('COS 104', 'Make Up', 'unit', 'cosmetology', 1, null),
+  u('COS 105', 'Facial Treatment', 'unit', 'cosmetology', 2, null),
+  u('COS 106', 'Massage', 'unit', 'cosmetology', 2, null),
+  u('COS 107', 'Henna Application', 'unit', 'cosmetology', 2, null),
+  u('COS 108', 'Ear Piercing', 'unit', 'cosmetology', 2, null),
+  u('COS 109', 'Entrepreneurship', 'unit', 'cosmetology', 2, null),
+  u('COS 200', 'Barbering and Head, Neck & Shoulder', 'unit', 'cosmetology', 2, null),
+  u('COS 201', 'Wash and Blow-dry', 'unit', 'cosmetology', 2, null),
+  u('COS 202', 'Wash and Setting', 'unit', 'cosmetology', 2, null),
+  u('COS 203', 'Dreadlocks & Twist', 'unit', 'cosmetology', 2, null),
+  u('COS 204', 'Colour', 'unit', 'cosmetology', 2, null),
+  u('ATT 100', 'Industrial Attachment', 'attachment', 'cosmetology', 2, 20, { hours: 250 }),
 ];
 
 /** Semester hours from the Cohort 2 transcripts. */
@@ -109,7 +129,11 @@ export const unitTitle = (x: Pick<UnitItem, 'code' | 'name' | 'kind'>) => `${x.c
 /** The saved units, or ADIA's units from the documents until the principal saves them. */
 export function unitsWithDefaults(saved: unknown): UnitItem[] {
   if (!Array.isArray(saved) || !saved.length) return ADIA_UNITS;
-  return saved.filter((x): x is UnitItem => !!x && typeof x === 'object' && typeof (x as UnitItem).code === 'string' && typeof (x as UnitItem).name === 'string');
+  const list = saved.filter((x): x is UnitItem => !!x && typeof x === 'object' && typeof (x as UnitItem).code === 'string' && typeof (x as UnitItem).name === 'string');
+  // A list saved before a department's units came (Cosmetology, 2026-12-16, 6A) gets that department's
+  // units from the documents; a department with any saved unit keeps exactly what was saved.
+  const missing = UNIT_DEPTS.filter((d) => !list.some((x) => x.dept === d));
+  return missing.length ? [...list, ...ADIA_UNITS.filter((x) => x.dept !== 'common' && missing.includes(x.dept))] : list;
 }
 export function semesterHoursWithDefaults(saved: unknown): Record<UnitDept, { 1: number | null; 2: number | null }> {
   const out = { ...ADIA_SEMESTER_HOURS };
@@ -155,7 +179,7 @@ export function unitsFor(units: readonly UnitItem[], dept: UnitDept | null, seme
   return [...units.filter((x) => x.dept !== 'common' && x.dept === dept && x.semester === semester), ...units.filter((x) => x.dept === 'common' && x.semester === semester && takesUnit(x, dept))];
 }
 
-const words = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const words = (s: string) => s.toLowerCase().replace(/&/g, ' and ').replace(/colour/g, 'color').replace(/makeup/g, 'make up').replace(/[^a-z0-9]+/g, ' ').trim();
 const CODE_IN_NAME = /\b([A-Za-z]{3,4})[\s-]?(\d{3})\b/;
 
 export interface SheetForUnit { courseId: string | null; courseName: string; semester?: number | null; unitCode?: string | null }
@@ -198,7 +222,14 @@ export function matchUnit(sheet: SheetForUnit, dept: UnitDept | null, units: rea
   const bare = name.replace(/\b(theory|practicals?)\b/g, ' ').replace(/\s+/g, ' ').trim();
   const named = pool.filter((x) => words(x.name) === bare || words(unitLabel(x)) === name);
   const hit = best(kind ? named.filter((x) => x.kind === kind) : named);
-  return hit ? { unit: hit, how: 'name' } : null;
+  if (hit) return { unit: hit, how: 'name' };
+  // Cosmetology sheets were named before the units list (Andy, 2026-12-16, 5A): "Hair Colour" is COS 204
+  // Colour and "Barbering" is COS 200, when only one unit fits. The rest go to "Sheets that don't fit".
+  if (dept === 'cosmetology' && bare.length >= 4) {
+    const loose = best(pool.filter((x) => x.kind !== 'attachment' && (` ${bare} `.includes(` ${words(x.name)} `) || ` ${words(x.name)} `.startsWith(` ${bare} `))));
+    if (loose) return { unit: loose, how: 'name' };
+  }
+  return null;
 }
 
 /* ---------- semester points ---------- */
@@ -265,7 +296,7 @@ export function sheetsThatDontFit(sheets: readonly FitSheet[], units: readonly U
   const taken = new Map<string, FitSheet>();
   const matches = live.map((s) => {
     const dept = s.courseId == null ? null : deptOf(s.courseId);
-    // A department not on the units list (Cosmetology until its units come) keeps its own courses.
+    // A department not on the units list keeps its own courses.
     if (s.courseId != null && (!dept || !units.some((x) => x.dept === dept))) return { s, unit: null as UnitItem | null, skip: true };
     // Common sheets match with any semester; the unit says which one it belongs to.
     const unit = matchUnit(s, dept, units)?.unit ?? null;

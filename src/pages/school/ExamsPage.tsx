@@ -677,7 +677,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
 type NewItem = CourseListItem & { unit?: UnitItem };
 /**
  * What a cohort still needs (Andy, 2026-11-20, 1A): each department on the units list gets its units and the
- * common units; a department not on the list yet (Cosmetology) keeps its courses from the course list.
+ * common units; a department not on the list keeps its courses from the course list.
  */
 function newCohortItems(settings: ExamSettings, courses: { id: string; name: string }[], courseList: CourseList, sheets: ExamSheetRow[]): NewItem[] {
   const units = unitsWithDefaults(settings.units);
