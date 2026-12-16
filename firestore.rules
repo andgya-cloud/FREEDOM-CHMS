@@ -33,7 +33,7 @@ service cloud.firestore {
     // and leave a suggestion in reviewerNotes.
     function reviewerBlocked() {
       return request.method != 'get' && request.method != 'list'
-        && request.path[3] != 'reviewerNotes';
+        && request.path[3] != 'reviewerNotes' && request.path[3] != 'usage';
     }
     function has(permission) {
       return isActive() && permission in me().permissions;
@@ -2570,6 +2570,17 @@ service cloud.firestore {
     }
 
     // ---- Audit log --------------------------------------------------------
+
+    // Who uses the app (Andy, 2026-12-16, 1A 2B 4B): each person adds only to their own day; Andrew and
+    // Doreen read it; nobody deletes it (kept for good).
+    match /usage/{dayId} {
+      allow read: if isAccountKeeper();
+      allow create, update: if isActive()
+        && dayId.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'orgName', 'date', 'lastAt', 'minutes', 'visits', 'pages', 'taps']);
+      allow delete: if false;
+    }
 
     match /auditLog/{entryId} {
       allow read: if has('audit.read');

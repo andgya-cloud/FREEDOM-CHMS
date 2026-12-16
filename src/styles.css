@@ -3234,3 +3234,6 @@ button.tt-slot:hover, .tt-slot.tt-on { border-color: var(--gold, #c99a3c); }
 .bd-face img { width: 100%; height: 100%; object-fit: cover; }
 .bd-class { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; color: var(--muted, #6b7280); white-space: nowrap; }
 .bd-past { opacity: .6; }
+
+/* Who uses the app (v317): a name in the table opens that person's pages and buttons. */
+.usage-name { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #1d4ed8); text-decoration: underline; cursor: pointer; text-align: left; }

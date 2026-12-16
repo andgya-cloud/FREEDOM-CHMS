@@ -5,6 +5,8 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './state/AuthContext';
 import { useAppSettings } from './state/useAppSettings';
 import { isSharedDevice, MONEY_IDLE_MINUTES, useIdleSignOut } from './lib/useIdleSignOut';
+import { useUsageTracking } from './lib/usage';
+import { useOrg } from './state/OrgContext';
 import { AppShell } from './components/AppShell';
 import { RequireAccountKeeper, RequirePermission } from './components/RequirePermission';
 import { SignInPage } from './pages/SignInPage';
@@ -15,6 +17,7 @@ const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m)
 const SettingsGroupPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsGroupPage })));
 const OrganizationsPage = lazy(() => import('./pages/settings/OrganizationsPage').then((m) => ({ default: m.OrganizationsPage })));
 const OrganizationFormPage = lazy(() => import('./pages/settings/OrganizationFormPage').then((m) => ({ default: m.OrganizationFormPage })));
+const UsagePage = lazy(() => import('./pages/settings/UsagePage').then((m) => ({ default: m.UsagePage })));
 const UsersPage = lazy(() => import('./pages/settings/UsersPage').then((m) => ({ default: m.UsersPage })));
 const UserFormPage = lazy(() => import('./pages/settings/UserFormPage').then((m) => ({ default: m.UserFormPage })));
 const AuditLogPage = lazy(() => import('./pages/settings/AuditLogPage').then((m) => ({ default: m.AuditLogPage })));
@@ -152,6 +155,9 @@ export function App() {
   const shared = isSharedDevice() && settings.inactivityMinutes > 0;
   const idleMinutes = handlesMoney ? Math.min(MONEY_IDLE_MINUTES, shared ? settings.inactivityMinutes : MONEY_IDLE_MINUTES) : settings.inactivityMinutes;
   useIdleSignOut(idleMinutes, !!user && (shared || handlesMoney), onIdle);
+  // Who uses the app (Andy, 2026-12-16): signed-in staff only, never the public pages.
+  const orgName = useOrg().current?.name ?? '';
+  useUsageTracking(user && profile?.active ? { uid: user.uid, name: profile.displayName, email: profile.email, orgName } : null, path);
 
   // The transcript check behind each QR code: open to anyone, no sign-in (Andy, 2026-11-19, 7A).
   if (path.startsWith('/verify/')) {
@@ -374,6 +380,7 @@ function AppRoutes() {
         <Route path="/settings/organizations/:orgId" element={<RequirePermission permission="settings.manage"><OrganizationFormPage /></RequirePermission>} />
         <Route path="/settings/cleanup" element={<RequireAccountKeeper><CleanupPage /></RequireAccountKeeper>} />
         <Route path="/settings/users" element={<RequireAccountKeeper><UsersPage /></RequireAccountKeeper>} />
+        <Route path="/settings/usage" element={<RequireAccountKeeper><UsagePage /></RequireAccountKeeper>} />
         <Route path="/settings/users/new" element={<RequireAccountKeeper><UserFormPage /></RequireAccountKeeper>} />
         <Route path="/settings/users/:uid" element={<RequireAccountKeeper><UserFormPage /></RequireAccountKeeper>} />
         <Route path="/settings/data" element={<RequirePermission permission="data.export"><DataPage /></RequirePermission>} />

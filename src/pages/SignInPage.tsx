@@ -68,6 +68,7 @@ export function SignInPage() {
         </button>
       </form>
       <p className="muted small">Forgot your password? Ask Mr Andrew to reset it.</p>
+      <p className="muted small">Use of this app is recorded to help improve it.</p>
     </div>
   );
 }
