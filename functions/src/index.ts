@@ -54,3 +54,4 @@ export { serviceCounters, keyInMail } from './serviceCounters.js';
 export { sundaySchoolSummary, sundaySchoolReminders } from './sundaySchool.js';
 export { ssTimetable } from './ssTimetable.js';
 export { youth, youthReminders, youthSummary } from './youth.js';
+export { speakUp } from './speakUp.js';

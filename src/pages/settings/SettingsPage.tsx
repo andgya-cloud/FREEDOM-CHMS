@@ -11,6 +11,7 @@ const ITEMS: { to: string; label: string; detail: string; permission?: Permissio
   { churchOnly: true, to: '/settings/birthday-card', label: 'Birthday card', detail: 'The card sent on birthdays, and where the name goes', permission: 'settings.manage' },
   { churchOnly: true, to: '/settings/group/whatsapp', label: 'WhatsApp', detail: 'The words of each message, and which ones send themselves', permission: 'settings.manage' },
   { to: '/settings/users', label: 'Staff accounts', detail: 'Add staff, reset passwords, set access', keepersOnly: true },
+  { to: '/speak-up', label: '🛡 Speak up reports', detail: 'Anonymous reports from ADIA, the church and Hope, with the links and QR codes', keepersOnly: true },
   { to: '/settings/usage', label: 'Who uses the app', detail: 'Who signed in, which pages and buttons they used, and for how long', keepersOnly: true },
   { to: '/reviews', label: 'Reviews', detail: 'Read and answer what the reviewers noticed', permission: 'users.manage' },
   { advanced: true, to: '/settings/cleanup', label: 'Clean-up', detail: 'Remove test data and clutter; Recycle Bin and Dormant', keepersOnly: true },
@@ -78,7 +79,10 @@ const PETTY_PERMS: Permission[] = ['pettycash.request', 'pettycash.check', 'pett
 export function SettingsPage() {
   const { can, profile, signOut } = useAuth();
   // In ADIA only the school's own settings show (Andy, 2026-10-30, 3A); church settings stay under the church.
-  const college = useOrg().current?.type === 'college';
+  const here = useOrg().current;
+  const college = here?.type === 'college';
+  // Speak up (Andy, 2026-12-16, 1A): everyone can send an anonymous report from inside the app too.
+  const speak = here && ['college', 'church_campus', 'ministry'].includes(here.type) ? [{ to: `/speak/${here.id}`, label: '🛡 Speak up (anonymous)', detail: 'Report misconduct, an incident, a worry or an idea, without your name' }] : [];
   const shown = ITEMS.filter((i) => !(college && i.churchOnly) && !(!college && i.collegeOnly) && (!i.keepersOnly || canKeepAccounts(profile)) && (!i.petty || PETTY_PERMS.some((x) => can(x)) || can('users.manage')) && (!i.permission || can(i.permission) || (!!i.orPermission && can(i.orPermission))));
   const list = (items: typeof ITEMS) => (
     <ul className="link-list">
@@ -96,7 +100,7 @@ export function SettingsPage() {
   return (
     <div className="page narrow">
       <h1>Settings</h1>
-      {list(shown.filter((i) => !i.advanced))}
+      {list([...shown.filter((i) => !i.advanced), ...speak])}
       {advanced.length > 0 && (
         <details className="card fold">
           <summary>Advanced</summary>

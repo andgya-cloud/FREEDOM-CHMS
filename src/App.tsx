@@ -141,6 +141,8 @@ const YouthPage = lazy(() => import('./pages/counters/YouthPage').then((m) => ({
 const CounterPage = lazy(() => import('./pages/counters/CounterPage').then((m) => ({ default: m.CounterPage })));
 const PhotoUploadPage = lazy(() => import('./pages/hope/PhotoUploadPage').then((m) => ({ default: m.PhotoUploadPage })));
 const GatePage = lazy(() => import('./pages/hope/GatePage').then((m) => ({ default: m.GatePage })));
+const SpeakUpPage = lazy(() => import('./pages/speak/SpeakUpPage').then((m) => ({ default: m.SpeakUpPage })));
+const SpeakInboxPage = lazy(() => import('./pages/speak/SpeakInboxPage').then((m) => ({ default: m.SpeakInboxPage })));
 const HopeUploadPage = lazy(() => import('./pages/hope/HopeUploadPage').then((m) => ({ default: m.HopeUploadPage })));
 
 export function App() {
@@ -148,7 +150,7 @@ export function App() {
   const settings = useAppSettings();
   const path = useLocation().pathname;
   // The class check-in and a student's progress page are open to anyone too (Freedom 252, 2026-11-09).
-  const welcome = path.startsWith('/welcome/') || path.startsWith('/join/') || path.startsWith('/class/') || path.startsWith('/host/') || path.startsWith('/prayer/') || path.startsWith('/count/') || path === '/install';
+  const welcome = path.startsWith('/welcome/') || path.startsWith('/join/') || path.startsWith('/class/') || path.startsWith('/host/') || path.startsWith('/prayer/') || path.startsWith('/count/') || path.startsWith('/speak/') || path === '/install';
   const onIdle = useCallback(() => { void signOut(); }, [signOut]);
   // Anyone who handles money signs out after 10 idle minutes on any device (Andy, 2026-10-24).
   const handlesMoney = (profile?.permissions ?? []).some((x) => x === 'users.manage' || x.startsWith('pettycash.'));
@@ -157,7 +159,9 @@ export function App() {
   useIdleSignOut(idleMinutes, !!user && (shared || handlesMoney), onIdle);
   // Who uses the app (Andy, 2026-12-16): signed-in staff only, never the public pages.
   const orgName = useOrg().current?.name ?? '';
-  useUsageTracking(user && profile?.active ? { uid: user.uid, name: profile.displayName, email: profile.email, orgName } : null, path);
+  // Speak up is anonymous (Andy, 2026-12-16): its pages are never recorded, even for someone signed in.
+  const anonymous = path.startsWith('/speak/');
+  useUsageTracking(user && profile?.active && !anonymous ? { uid: user.uid, name: profile.displayName, email: profile.email, orgName } : null, path);
 
   // The transcript check behind each QR code: open to anyone, no sign-in (Andy, 2026-11-19, 7A).
   if (path.startsWith('/verify/')) {
@@ -190,6 +194,7 @@ export function App() {
             <Route path="/host/:orgId/:token" element={<HostAnswerPage />} />
             <Route path="/prayer/:orgId/:token" element={<HostAnswerPage team="prayer" />} />
             <Route path="/count/:orgId/:token" element={<CounterPage />} />
+            <Route path="/speak/:orgId" element={<SpeakUpPage />} />
           </Routes>
         </div>
       </Suspense>
@@ -381,6 +386,8 @@ function AppRoutes() {
         <Route path="/settings/cleanup" element={<RequireAccountKeeper><CleanupPage /></RequireAccountKeeper>} />
         <Route path="/settings/users" element={<RequireAccountKeeper><UsersPage /></RequireAccountKeeper>} />
         <Route path="/settings/usage" element={<RequireAccountKeeper><UsagePage /></RequireAccountKeeper>} />
+        <Route path="/speak-up" element={<RequireAccountKeeper><SpeakInboxPage /></RequireAccountKeeper>} />
+        <Route path="/speak-up/:id" element={<RequireAccountKeeper><SpeakInboxPage /></RequireAccountKeeper>} />
         <Route path="/settings/users/new" element={<RequireAccountKeeper><UserFormPage /></RequireAccountKeeper>} />
         <Route path="/settings/users/:uid" element={<RequireAccountKeeper><UserFormPage /></RequireAccountKeeper>} />
         <Route path="/settings/data" element={<RequirePermission permission="data.export"><DataPage /></RequirePermission>} />

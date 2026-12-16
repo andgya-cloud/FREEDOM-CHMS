@@ -1,3 +1,4 @@
+import { SpeakUpCount } from '../components/SpeakUpCount';
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../state/AuthContext';
@@ -104,6 +105,7 @@ export function TodayPage() {
 
       {!sided && can('people.read') && organizations.length > 0 && <QuickSearch />}
 
+      <SpeakUpCount />
       <HopeAlerts />
       <FirstRunChecklist />
 

@@ -1,3 +1,4 @@
+import { SpeakUpCount } from '../components/SpeakUpCount';
 import { useAuth } from '../state/AuthContext';
 import { useFollowUpCounts } from '../state/useFollowUps';
 import { useLatestReport } from '../state/useReports';
@@ -26,6 +27,7 @@ export function MinistryToday({ org, hope }: { org: Organization; hope: boolean 
   const due = !can('followups.manage') ? '' : counts.due === 0 ? 'Nobody is due a follow-up today.' : `${counts.due} ${counts.due === 1 ? 'follow-up is' : 'follow-ups are'} due today.`;
   return (
     <div className="page lav-today church-today">
+      <SpeakUpCount />
       <section className="card lav-hero lav-hero-slim">
         <div className="lav-hero-text">
           <span className="lav-eyebrow"><i aria-hidden="true" />{new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(new Date())}</span>
