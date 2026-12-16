@@ -1,3 +1,4 @@
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
@@ -41,6 +42,7 @@ export function SundaySchoolPage() {
   return (
     <div className="page lav-today ss-page">
       <SsWelcome org={church} info={info} name={profile?.displayName} />
+      <SpeakUpCard orgId={church.id} />
       {info.mine && <ClassCounter orgId={church.id} info={info} onSaved={setInfo} />}
       {!info.mine && !info.leads && profile?.roleId === 'ssteacher' && <p className="notice notice-warn">Your class is not on the list. Please ask Dorothy to add it.</p>}
       <TimetableParts org={church} info={info} />

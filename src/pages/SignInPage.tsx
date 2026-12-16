@@ -68,6 +68,8 @@ export function SignInPage() {
         </button>
       </form>
       <p className="muted small">Forgot your password? Ask Mr Andrew to reset it.</p>
+      {/* Speak up without signing in (Andy, 2026-12-16, 2A). */}
+      <p><a href="/speak" className="btn btn-block speak-signin">🛡 Speak up: report without your name</a></p>
       <p className="muted small">Use of this app is recorded to help improve it.</p>
     </div>
   );

@@ -6,7 +6,7 @@ import { loadSpeakCount } from '../lib/speakUp';
 import '../pages/speak/speak.css';
 
 /** 8A: on Today, Andy and Doreen see how many anonymous reports are new or urgent. Nothing shows when all is read. */
-export function SpeakUpCount() {
+function SpeakUpCount() {
   const { profile } = useAuth();
   const keeper = canKeepAccounts(profile);
   const [n, setN] = useState<{ unread: number; urgent: number; open: number } | null>(null);
@@ -23,5 +23,24 @@ export function SpeakUpCount() {
       <span aria-hidden="true">🛡</span>
       <span><strong>Speak up:</strong> {parts} anonymous {n.unread + n.urgent === 1 ? 'report' : 'reports'}</span>
     </Link>
+  );
+}
+
+/**
+ * Speak up on every first page (Andy, 2026-12-16, 1A 3A): a slim card near the top that opens the anonymous report
+ * page for this place. Andy and Doreen also see the new and urgent count above it.
+ */
+export function SpeakUpCard({ orgId }: { orgId?: string | null }) {
+  return (
+    <>
+      <SpeakUpCount />
+      {orgId && (
+        <Link to={`/speak/${orgId}`} className="speak-card">
+          <span aria-hidden="true" className="speak-card-icon">🛡</span>
+          <span><strong>Speak up:</strong> report misconduct, an incident or an idea, without your name</span>
+          <span aria-hidden="true" className="speak-card-go">›</span>
+        </Link>
+      )}
+    </>
   );
 }

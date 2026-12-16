@@ -1,4 +1,4 @@
-import { SpeakUpCount } from '../../components/SpeakUpCount';
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { ComingUpCard } from '../../components/ComingUpCard';
 import { useMemo, useState, type ReactNode } from 'react';
 import { MyCommonCourses } from '../attendance/CommonCourses';
@@ -131,7 +131,6 @@ export function AdiaToday({ org }: { org: Organization }) {
 
   return (
     <div className="page lav-today">
-      <SpeakUpCount />
       <MyCommonCourses orgId={org.id} />
       {needsSetup && (
         <section className="card stack">
@@ -146,6 +145,7 @@ export function AdiaToday({ org }: { org: Organization }) {
         {/* "Getting started" shows to the Director only (Andy 9A, 2026-10-30). */}
         {isDirectorProfile(profile) && <FirstRunChecklist variant="scene" />}
       </AdiaWelcome>
+      <SpeakUpCard orgId={org.id} />
 
       <LessonPlanButton />
       <MyClassesToday org={org} />

@@ -1,3 +1,4 @@
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { ComingUpCard } from '../../components/ComingUpCard';
 import { Link } from 'react-router-dom';
 import { LessonPlanButton } from '../../components/LessonPlanButton';
@@ -41,6 +42,7 @@ export function AdiaStaffToday({ org }: { org: Organization }) {
   return (
     <div className="page lav-today">
       <AdiaWelcome org={org} summary={mine.length ? 'Welcome! Your work is below. Tap what you came to do.' : 'Welcome! Ask Mr Andrew if you need anything here.'} />
+      <SpeakUpCard orgId={org.id} />
       <LessonPlanButton />
       <MyClassesToday org={org} />
       <ComingUpCard org={org} />

@@ -150,7 +150,7 @@ export function App() {
   const settings = useAppSettings();
   const path = useLocation().pathname;
   // The class check-in and a student's progress page are open to anyone too (Freedom 252, 2026-11-09).
-  const welcome = path.startsWith('/welcome/') || path.startsWith('/join/') || path.startsWith('/class/') || path.startsWith('/host/') || path.startsWith('/prayer/') || path.startsWith('/count/') || path.startsWith('/speak/') || path === '/install';
+  const welcome = path.startsWith('/welcome/') || path.startsWith('/join/') || path.startsWith('/class/') || path.startsWith('/host/') || path.startsWith('/prayer/') || path.startsWith('/count/') || path.startsWith('/speak/') || path === '/speak' || path === '/install';
   const onIdle = useCallback(() => { void signOut(); }, [signOut]);
   // Anyone who handles money signs out after 10 idle minutes on any device (Andy, 2026-10-24).
   const handlesMoney = (profile?.permissions ?? []).some((x) => x === 'users.manage' || x.startsWith('pettycash.'));
@@ -160,7 +160,7 @@ export function App() {
   // Who uses the app (Andy, 2026-12-16): signed-in staff only, never the public pages.
   const orgName = useOrg().current?.name ?? '';
   // Speak up is anonymous (Andy, 2026-12-16): its pages are never recorded, even for someone signed in.
-  const anonymous = path.startsWith('/speak/');
+  const anonymous = path.startsWith('/speak/') || path === '/speak';
   useUsageTracking(user && profile?.active && !anonymous ? { uid: user.uid, name: profile.displayName, email: profile.email, orgName } : null, path);
 
   // The transcript check behind each QR code: open to anyone, no sign-in (Andy, 2026-11-19, 7A).
@@ -194,6 +194,7 @@ export function App() {
             <Route path="/host/:orgId/:token" element={<HostAnswerPage />} />
             <Route path="/prayer/:orgId/:token" element={<HostAnswerPage team="prayer" />} />
             <Route path="/count/:orgId/:token" element={<CounterPage />} />
+            <Route path="/speak" element={<SpeakUpPage />} />
             <Route path="/speak/:orgId" element={<SpeakUpPage />} />
           </Routes>
         </div>

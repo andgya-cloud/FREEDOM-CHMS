@@ -1,3 +1,4 @@
+import { SpeakUpCard } from '../../components/SpeakUpCount';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
@@ -42,6 +43,7 @@ export function YouthPage() {
     <YouthTimetable>
       <div className="page lav-today ss-page">
         <YouthWelcome tz={church.timeZone || 'Africa/Nairobi'} info={info} name={profile?.displayName} />
+        <SpeakUpCard orgId={church.id} />
         {info.edits && info.meeting && <YouthCounter orgId={church.id} info={info} onSaved={setInfo} />}
         <YouthDays props={props} info={info} />
         <YouthRoom org={church} ss={{ classes: [YOUTH_GROUP], mine: info.edits ? YOUTH_GROUP : null, leads: info.edits, myCount: info.count }} />

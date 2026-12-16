@@ -15,6 +15,7 @@ export interface ReportDetail extends SpeakSummary {
   thread: (SpeakLine & { teamName?: string })[]; files: SpeakFile[];
 }
 
+export const loadSpeakPlaces = () => call<{ places: { id: string; name: string }[] }>({ action: 'places' }).then((r) => r.places);
 export const loadSpeakPage = (orgId: string) => call<{ name: string }>({ action: 'page', orgId });
 export const sendReport = (orgId: string, form: Record<string, unknown>, files: CleanFile[]) =>
   call<{ code: string; ref: string }>({ action: 'send', orgId, ...form, files: files.map((f) => ({ data: f.data })) });

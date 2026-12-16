@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../state/AuthContext';
 import { formatDateKey } from '../../../functions/src/shared/datetime';
 import { MAX_FILES, SPEAK_TYPES, TEXT_MAX, SHORT_MAX } from '../../../functions/src/shared/speakUp';
-import { addToReport, cleanFile, loadSpeakPage, openReport, sendReport, speakError, type CleanFile, type ReporterView } from '../../lib/speakUp';
+import { addToReport, cleanFile, loadSpeakPage, loadSpeakPlaces, openReport, sendReport, speakError, type CleanFile, type ReporterView } from '../../lib/speakUp';
 import './speak.css';
 
 /**
@@ -12,6 +12,37 @@ import './speak.css';
  */
 export function SpeakUpPage() {
   const { orgId = '' } = useParams();
+  if (!orgId) return <ChoosePlace />;
+  return <SpeakUpForPlace orgId={orgId} />;
+}
+
+/** From the sign-in page (Andy, 2026-12-16, 2A): choose the place first. */
+function ChoosePlace() {
+  const navigate = useNavigate();
+  const [places, setPlaces] = useState<{ id: string; name: string }[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    document.title = 'Speak up · anonymous report';
+    loadSpeakPlaces().then(setPlaces, (err) => setError(speakError(err, 'We could not open the page. Please check your internet and try again.')));
+  }, []);
+  return (
+    <div className="center-card welcome-card speak">
+      <button type="button" className="btn speak-close" onClick={() => navigate('/')} aria-label="Close">✕ Close</button>
+      <h1>Speak up</h1>
+      <p>Report misconduct, an incident, a worry or an idea. <strong>You do not give your name.</strong></p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!places && !error && <p className="muted">Loading…</p>}
+      {places && (
+        <div className="speak-places">
+          <p><strong>Which place is it about?</strong></p>
+          {places.map((p) => <button key={p.id} type="button" className="btn btn-block" onClick={() => navigate(`/speak/${p.id}`)}>{p.name}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SpeakUpForPlace({ orgId }: { orgId: string }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   // Someone signed in can close the page and go back to the app (Andy, 2026-12-16).

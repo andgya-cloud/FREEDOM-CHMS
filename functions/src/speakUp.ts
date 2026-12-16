@@ -177,7 +177,7 @@ function reporterView(r: Report) {
 
 /**
  * Speak up (Andy, 2026-12-16). Open to anyone, no sign-in; the caller's account is never read or kept:
- *   'page' { orgId } → { name }
+ *   'places' → { places: [{ id, name }] }, 'page' { orgId } → { name }
  *   'send' { orgId, type, child, aboutReader, what, when, where, who, files, website } → { code, ref }
  *   'open' { code } → the report as the reporter sees it
  *   'add' { code, text, files } → the same
@@ -189,6 +189,14 @@ export const speakUp = onCall({ invoker: 'public', memory: '512MiB', timeoutSeco
   const data = (request.data ?? {}) as Record<string, unknown>;
   const action = String(data.action ?? '');
   const now = new Date();
+
+  // The sign-in page's link (Andy, 2026-12-16, 2A): the places to choose from, by name only.
+  if (action === 'places') {
+    const snap = await db.collection('organizations').where('type', 'in', PLACES).get();
+    const places = snap.docs.filter((d) => !d.get('deletedAt') && d.get('training') !== true && d.get('active') !== false)
+      .map((d) => ({ id: d.id, name: String(d.get('name') || 'Freedom') })).sort((a, b) => a.name.localeCompare(b.name));
+    return { places };
+  }
 
   if (action === 'page') {
     const place = await placeOf(data.orgId);
