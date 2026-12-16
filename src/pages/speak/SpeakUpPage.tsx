@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../../state/AuthContext';
 import { formatDateKey } from '../../../functions/src/shared/datetime';
 import { MAX_FILES, SPEAK_TYPES, TEXT_MAX, SHORT_MAX } from '../../../functions/src/shared/speakUp';
 import { addToReport, cleanFile, loadSpeakPage, openReport, sendReport, speakError, type CleanFile, type ReporterView } from '../../lib/speakUp';
@@ -13,6 +14,11 @@ export function SpeakUpPage() {
   const { orgId = '' } = useParams();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  // Someone signed in can close the page and go back to the app (Andy, 2026-12-16).
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const close = () => { if (window.history.length > 1) navigate(-1); else navigate('/'); };
+  const back = user ? <button type="button" className="btn speak-close" onClick={close} aria-label="Close and go back to the app">✕ Close</button> : null;
   const [tab, setTab] = useState<'new' | 'code'>(() => (new URLSearchParams(window.location.search).get('code') ? 'code' : 'new'));
 
   useEffect(() => {
@@ -20,11 +26,12 @@ export function SpeakUpPage() {
     loadSpeakPage(orgId).then((p) => setName(p.name), (err) => setError(speakError(err, 'We could not open the page. Please check your internet and try again.')));
   }, [orgId]);
 
-  if (error) return <div className="center-card welcome-card"><h1>Speak up</h1><p>{error}</p></div>;
+  if (error) return <div className="center-card welcome-card speak">{back}<h1>Speak up</h1><p>{error}</p></div>;
   if (!name) return <div className="splash" aria-busy="true"><span className="splash-mark" />Loading…</div>;
 
   return (
     <div className="center-card welcome-card speak">
+      {back}
       <h1>Speak up</h1>
       <p className="speak-place">{name}</p>
       <p>Help us serve better. Tell us about misconduct, an incident, a worry or an idea. <strong>You do not give your name.</strong></p>
@@ -37,6 +44,7 @@ export function SpeakUpPage() {
         We do not keep your name, your phone number or your internet address, and nobody is asked to sign in.
         Only Mr Andrew Guya and Doreen read reports.
       </p>
+      {user && <button type="button" className="btn btn-block" onClick={close}>Back to the app</button>}
     </div>
   );
 }

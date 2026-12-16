@@ -41,3 +41,5 @@
 .speak-count.urgent { border-color: var(--red); }
 .speak-mine, .speak-sent ~ * { text-align: left; }
 .speak-mine .speak-status { text-align: left; }
+.speak { position: relative; }
+.speak-close { position: absolute; top: 12px; right: 12px; min-height: 36px; padding: 0 12px; font-size: 0.9rem; }
