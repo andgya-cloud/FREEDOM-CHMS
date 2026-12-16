@@ -108,7 +108,8 @@ const programmeOf = (courseId: string | null, courseName: (id: string) => string
  * A common course goes to a lecturer with "Common courses" ticked (Andy, 2026-10-28, 5A), or to the principal
  * or the pastor, who may teach one themselves (Andy teaches Leadership); other courses to anyone who marks.
  */
-const trainersFor = (trainers: ExamTrainer[], courseId: string | null) => (courseId == null ? trainers.filter((t) => t.lecturer === false || t.departments?.includes(COMMON)) : trainers);
+/** Every trainer can be given any course, common ones too (Andy, 2026-12-17: "include all the teachers"). */
+const trainersFor = (trainers: ExamTrainer[], _courseId: string | null) => trainers;
 const semesterText = (n: number | null | undefined) => (n ? `Semester ${n}` : 'No semester');
 
 /**
@@ -1239,7 +1240,6 @@ function CourseSetup({ org, cohort, closed, sheets, students, courses, courseLis
           </div>
           <label className="check"><input type="checkbox" checked={f.onList} onChange={(e) => setF({ ...f, onList: e.target.checked })} /> Also put it on the course list for future cohorts</label>
           {!loading && trainers.length === 0 && <p className="small muted">No trainers yet. The Director creates each trainer's account under Settings, Staff accounts, with the role Trainer.</p>}
-          {!loading && f.scope === COMMON && trainersFor(trainers, null).length === 0 && <p className="small muted">No lecturer has Common courses ticked yet. Tick it on their account under Settings, Staff accounts.</p>}
           <div className="row-actions"><button type="button" className="btn btn-primary" onClick={add}>Add course</button><button type="button" className="btn btn-quiet" onClick={() => setAdding(false)}>Done</button></div>
         </div>
       )}

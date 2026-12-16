@@ -6,7 +6,7 @@ import { createExamSheet, deleteExamSheet, logExam, saveExamSettings, saveExamSh
 import { friendlyError } from '../../lib/errors';
 import { mergedMarks } from '../../../functions/src/shared/exams';
 import {
-  COMMON_DEPARTMENT, commonClassName, commonCourseList, planCommonChanges, type CommonChange, type CommonCourseItem, type CommonSheet,
+  commonClassName, commonCourseList, planCommonChanges, type CommonChange, type CommonCourseItem, type CommonSheet,
 } from '../../../functions/src/shared/commonCourses';
 
 const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -38,8 +38,8 @@ function byTutor(courses: Course[]): { tutor: string; courses: Course[] }[] {
   return groups;
 }
 
-/** Common courses go to lecturers with Common courses ticked, or to the principal or the pastor (Andy, 2026-10-28). */
-const tutorsOf = (trainers: ExamTrainer[]) => trainers.filter((t) => t.lecturer === false || t.departments?.includes(COMMON_DEPARTMENT));
+/** Any trainer can teach a common course (Andy, 2026-12-17). */
+const tutorsOf = (trainers: ExamTrainer[]) => trainers;
 
 /** The Semester 1 and Semester 2 sheets whose average is the course's Finals (Andy, 2026-10-29, 4A). */
 const finalsOf = (c: Course): [string, string] | null => {

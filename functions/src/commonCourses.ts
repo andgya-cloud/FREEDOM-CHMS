@@ -56,7 +56,9 @@ export async function refreshCommonAccess(uid: unknown): Promise<void> {
   const departmentClasses = (u.registerClasses ?? []).filter((c) => !before.classes.includes(c));
   const classes = new Set<string>();
   const rosters = new Set<string>();
-  if (u.roleId === TRAINER_ROLE_ID && (u.trainerCourseIds ?? []).includes(COMMON_DEPARTMENT)) {
+  // Any trainer given a common course gets its register and class list, with or without the Common
+  // courses tick (Andy, 2026-12-17: every teacher is on the common courses' trainer dropdowns).
+  if (u.roleId === TRAINER_ROLE_ID) {
     for (const orgId of u.orgIds ?? []) {
       const sheets = await db.collection(`organizations/${orgId}/examSheets`).where('ownerUid', '==', uid).get();
       const closed = new Set((await db.collection(`organizations/${orgId}/examCohorts`).where('closed', '==', true).get()).docs.map((d) => d.id));
