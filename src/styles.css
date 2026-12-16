@@ -1579,16 +1579,14 @@ details.card.fold-card { padding-top: 14px; padding-bottom: 14px; }
 .inv-note { margin: 10px 0; padding: 10px 14px; border-radius: 12px; background: rgb(180 35 24 / .08); color: var(--red); font-weight: 600; }
 .inv-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0; }
 .inv-cond { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: var(--surface-2); }
-.inv-cond-good { background: rgb(31 122 77 / .12); color: var(--green); }
-.inv-cond-fair { background: rgb(47 111 222 / .12); color: #2559b8; }
-.inv-cond-poor { background: rgb(212 160 23 / .18); color: var(--gold-ink); }
+.inv-cond-working { background: rgb(31 122 77 / .12); color: var(--green); }
+.inv-cond-notworking { background: rgb(212 160 23 / .18); color: var(--gold-ink); }
 .inv-cond-broken, .inv-cond-missing { background: rgb(180 35 24 / .12); color: var(--red); }
 .inv-saved { margin-left: auto; }
 .inv-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .inv-items { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
 .inv-item { display: grid; grid-template-columns: 30px 72px 1fr; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--border); border-left: 4px solid var(--green); border-radius: 12px; background: var(--surface); }
-.inv-item-fair { border-left-color: #2f6fde; }
-.inv-item-poor { border-left-color: var(--gold); }
+.inv-item-notworking { border-left-color: var(--gold); }
 .inv-item-broken, .inv-item-missing { border-left-color: var(--red); }
 .inv-no { font-weight: 700; color: var(--muted); padding-top: 6px; text-align: right; }
 .inv-photo { display: grid; gap: 4px; justify-items: center; }
@@ -1599,7 +1597,7 @@ details.card.fold-card { padding-top: 14px; padding-bottom: 14px; }
 .inv-big img { max-width: 100%; max-height: 100%; border-radius: 12px; }
 .inv-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px 10px; align-items: end; }
 .inv-fields .field { margin: 0; }
-.inv-fields .field > span { font-size: 0.78rem; }
+.inv-fields .field > span, .inv-fields .field > label { font-size: 0.78rem; }
 .inv-name, .inv-remarks { grid-column: 1 / -1; }
 .inv-remove { justify-self: start; color: var(--red); font-size: 0.85rem; }
 .inv-read { display: grid; gap: 4px; }

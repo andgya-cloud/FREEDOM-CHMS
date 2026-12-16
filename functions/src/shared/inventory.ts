@@ -13,10 +13,54 @@ export const INVENTORY_PHASES: InventoryPhase[] = ['start', 'end'];
 export const PHASE_LABELS: Record<InventoryPhase, string> = { start: 'Start of cohort', end: 'End of cohort' };
 export const phaseTitle = (phase: InventoryPhase, cohort: string) => `${phase === 'start' ? 'Start' : 'End'} of ${cohort}`;
 
-export type InventoryCondition = 'good' | 'fair' | 'poor' | 'broken' | 'missing';
-export const CONDITIONS: InventoryCondition[] = ['good', 'fair', 'poor', 'broken', 'missing'];
-export const CONDITION_LABELS: Record<InventoryCondition, string> = { good: 'Good', fair: 'Fair', poor: 'Poor', broken: 'Broken', missing: 'Missing' };
-const CONDITION_RANK: Record<InventoryCondition, number> = { good: 0, fair: 1, poor: 2, broken: 3, missing: 4 };
+/**
+ * The conditions (Andy, 2026-12-16, 1A): Working, Not Working, Broken and Missing. Counts saved before then said
+ * Good, Fair or Poor: Good and Fair read as Working, Poor as Not Working.
+ */
+export type InventoryCondition = 'working' | 'notworking' | 'broken' | 'missing';
+export const CONDITIONS: InventoryCondition[] = ['working', 'notworking', 'broken', 'missing'];
+export const CONDITION_LABELS: Record<InventoryCondition, string> = { working: 'Working', notworking: 'Not Working', broken: 'Broken', missing: 'Missing' };
+const CONDITION_RANK: Record<InventoryCondition, number> = { working: 0, notworking: 1, broken: 2, missing: 3 };
+
+/** A saved condition, old words included, as one of today's four. */
+export function normCondition(v: unknown): InventoryCondition {
+  if (v === 'good' || v === 'fair') return 'working';
+  if (v === 'poor') return 'notworking';
+  return (CONDITIONS as unknown[]).includes(v) ? (v as InventoryCondition) : conditionFrom(String(v ?? ''));
+}
+
+/**
+ * The Location dropdown (Andy, 2026-12-16, 2A and 4A): ADIA's four departments, then Others, where the person
+ * types the place. An item marked Others keeps what was typed.
+ */
+export const LOCATIONS = ['ICT', 'Food Production', 'Fashion and Design', 'Cosmetology'];
+export const OTHERS = 'Others';
+
+/** The department a name means ("Comp Lab" on its own means none), or null. */
+export function departmentOf(name: string): string | null {
+  const s = name.trim().toLowerCase();
+  if (!s) return null;
+  if (/^(ict|i\.c\.t|it|information (and communication )?technology|computer( studies| science)?)$/.test(s)) return 'ICT';
+  if (/^(food( production)?|hospitality|catering|food and beverage)/.test(s)) return 'Food Production';
+  if (/^fashion|^dress ?making|^tailoring/.test(s)) return 'Fashion and Design';
+  if (/^(cosmetology|beauty|hair( ?dressing)?)/.test(s)) return 'Cosmetology';
+  return null;
+}
+
+/**
+ * An item as the form shows it now. A place typed before the Location dropdown came, like "Comp Lab", becomes the
+ * department being counted (Andy, 2026-12-16, 3B); a department's name becomes the dropdown's spelling of it.
+ */
+export function normItem(i: InventoryItem, courseName: string): InventoryItem {
+  const condition = normCondition(i.condition);
+  if (i.locOther) return condition === i.condition ? i : { ...i, condition };
+  const dept = departmentOf(i.location ?? '') ?? departmentOf(courseName);
+  const location = dept ?? courseName;
+  const locOther = !dept && !!courseName.trim() ? true : undefined;
+  if (condition === i.condition && location === i.location && !locOther) return i;
+  return { ...i, condition, location, ...(locOther ? { locOther } : {}) };
+}
+export const normItems = (items: InventoryItem[] | undefined, courseName: string) => (items ?? []).map((i) => normItem(i, courseName));
 
 export const CATEGORIES = ['Equipment', 'Machines', 'Electronics', 'Tools', 'Furniture', 'Utensils', 'Linen and fabric', 'Consumables', 'Books and charts', 'Other'];
 export const UNITS = ['pcs', 'sets', 'pairs', 'boxes', 'packets', 'kg', 'litres', 'metres', 'rolls'];
@@ -29,6 +73,8 @@ export interface InventoryItem {
   unit: string;
   condition: InventoryCondition;
   location: string;
+  /** Others was picked in the Location dropdown, and location is the place typed. */
+  locOther?: boolean;
   /** Serial or asset tag number. */
   tag: string;
   remarks: string;
@@ -157,12 +203,12 @@ export const conditionCounts = (items: InventoryItem[]) =>
 // ---- Excel and CSV upload ----------------------------------------------------
 
 type Cell = string | number | Date | null | undefined;
-const FIELD_WORDS: Record<keyof Omit<InventoryItem, 'id' | 'photo'>, RegExp> = {
+const FIELD_WORDS: Record<keyof Omit<InventoryItem, 'id' | 'photo' | 'locOther'>, RegExp> = {
   name: /^(description( item)?|item( description| name)?|name|asset|equipment|description of item)$/,
   category: /^(category|type|class)$/,
   quantity: /^(qty|quantity|no\.?|number|count|amount)$/,
   unit: /^(unit|units|uom|unit of measure)$/,
-  condition: /^(condition|state|status)( \(good\/fair\/poor\))?$/,
+  condition: /^(condition|state|status)( \(.*\))?$/,
   location: /^(location|room|place|store|lab)$/,
   tag: /^(serial|tag|serial\/tag( no\.?)?|serial( no\.?| number)?|tag( no\.?| number)?|asset (tag|no\.?|number))$/,
   remarks: /^(remarks?|notes?|comments?)$/,
@@ -171,11 +217,10 @@ export const INVENTORY_TEMPLATE_HEAD = ['Item', 'Category', 'Quantity', 'Unit', 
 
 export function conditionFrom(v: Cell): InventoryCondition {
   const s = String(v ?? '').trim().toLowerCase();
-  if (/^(fair|ok|average)/.test(s)) return 'fair';
-  if (/^(poor|bad|worn)/.test(s)) return 'poor';
-  if (/^(broken|damaged|faulty|not working|spoilt|spoiled)/.test(s)) return 'broken';
+  if (/^(not ?working|non[- ]?working|not functional|non[- ]?functional|poor|bad|worn|faulty|dead|needs? repair)/.test(s)) return 'notworking';
+  if (/^(broken|damaged|spoilt|spoiled|cracked|torn)/.test(s)) return 'broken';
   if (/^(missing|lost|stolen)/.test(s)) return 'missing';
-  return 'good';
+  return 'working';
 }
 
 /**
@@ -190,10 +235,13 @@ export function itemsFromSheet(rows: readonly (readonly Cell[])[], newId: () => 
       for (const [f, re] of Object.entries(FIELD_WORDS) as [keyof typeof FIELD_WORDS, RegExp][]) if (cols[f] == null && re.test(t)) { cols[f] = i; break; }
     });
     if (cols.name == null) continue;
+    // "No." is often the row number when the sheet also has a Qty or Quantity column.
+    const qtyCol = rows[r]!.findIndex((cell) => /^(qty|quantity)\.?$/i.test(String(cell ?? '').trim()));
+    if (qtyCol >= 0) cols.quantity = qtyCol;
     const items: InventoryItem[] = [];
     let skipped = 0;
     for (const row of rows.slice(r + 1)) {
-      const get = (f: keyof typeof FIELD_WORDS) => (cols[f] == null ? '' : String(row[cols[f]!] ?? '').trim());
+      const get = (f: keyof typeof FIELD_WORDS) => (cols[f] == null ? '' : String(row[cols[f]!] ?? '').trim().replace(/^[–—-]$/, ''));
       const name = get('name').replace(/\s+/g, ' ');
       if (!name) { if (row.some((c) => String(c ?? '').trim())) skipped++; continue; }
       const q = Number(String(cols.quantity == null ? '1' : row[cols.quantity] ?? '').replace(/[^0-9.]/g, ''));
@@ -211,6 +259,45 @@ export function itemsFromSheet(rows: readonly (readonly Cell[])[], newId: () => 
 
 /** A clean copy of last count's items for the next count: same items, nothing carried over in Remarks. */
 export const carryForward = (items: InventoryItem[]): InventoryItem[] => items.filter((i) => i.condition !== 'missing').map((i) => ({ ...i, remarks: '' }));
+
+/**
+ * A PDF's rows (text pieces with where they sit across the page) as a sheet (Andy, 2026-12-16, 5A): the row that
+ * names the columns, as an Excel sheet would, sets the columns; each piece goes to the column it sits under.
+ * A line with nothing under Qty (or, without a Qty column, under Condition) is the next line of the row above.
+ */
+export function sheetFromPdfRows(rows: readonly (readonly { text: string; x0: number; x1: number }[])[]): string[][] {
+  const clean = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ').replace(/:$/, '');
+  const h = rows.findIndex((r) => r.some((c) => FIELD_WORDS.name.test(clean(c.text))));
+  if (h < 0) return [];
+  const head = [...rows[h]!].sort((a, b) => a.x0 - b.x0);
+  const heads = head.map((c) => clean(c.text));
+  const starts = head.map((c, i) => (i === 0 ? -Infinity : (head[i - 1]!.x1 + c.x0) / 2));
+  const colOf = (c: { x0: number; x1: number }) => {
+    let best = 0, most = -Infinity;
+    starts.forEach((s, i) => {
+      const e = i + 1 < starts.length ? starts[i + 1]! : Infinity;
+      const overlap = Math.min(c.x1, e) - Math.max(c.x0, s);
+      if (overlap > most) { most = overlap; best = i; }
+    });
+    return best;
+  };
+  const key = (re: RegExp) => heads.findIndex((t) => re.test(t));
+  const qty = key(/^(qty|quantity)\.?$/) >= 0 ? key(/^(qty|quantity)\.?$/) : key(FIELD_WORDS.quantity);
+  const cond = key(FIELD_WORDS.condition);
+  const out: string[][] = [head.map((c) => c.text.trim())];
+  for (const r of rows.slice(h + 1)) {
+    if (!r.length) continue;
+    const texts = r.map((c) => clean(c.text));
+    if (texts.filter((t) => heads.includes(t)).length >= 2) continue; // the column names again on a new page
+    const line: string[] = head.map(() => '');
+    for (const c of r) { const i = colOf(c); line[i] = `${line[i]} ${c.text.trim()}`.trim(); }
+    const last = out.length > 1 ? out[out.length - 1]! : null;
+    const wrapped = last && line.some(Boolean) && (qty >= 0 ? !line[qty] : cond >= 0 && !line[cond]);
+    if (wrapped) line.forEach((t, i) => { if (t) last![i] = `${last![i]} ${t}`.trim(); });
+    else out.push(line);
+  }
+  return out;
+}
 
 // ---- Reminder email ------------------------------------------------------------
 

@@ -15,11 +15,13 @@ import {
 import { inventoryPdf } from '../../lib/inventoryPdf';
 import { downloadFile, shareOrDownload } from '../../lib/givingPdf';
 import { readSpreadsheetSheets } from '../../lib/statementFile';
+import { pdfRows } from '../../lib/bankStatementFile';
 import { friendlyError } from '../../lib/errors';
 import { formatDateKey, localDateKey } from '../../../functions/src/shared/datetime';
 import {
   CATEGORIES, CONDITIONS, CONDITION_LABELS, INVENTORY_PHASES, INVENTORY_TEMPLATE_HEAD, MAX_ITEMS, UNITS, canEditCount, carryForward, compareCounts,
-  conditionCounts, countdownText, daysLeft, defaultDeadline, inventoryCountId, itemsFromSheet, lateNote, phaseTitle,
+  conditionCounts, countdownText, daysLeft, defaultDeadline, departmentOf, inventoryCountId, itemsFromSheet, lateNote, LOCATIONS, normItems, OTHERS, phaseTitle,
+  sheetFromPdfRows,
   type InventoryCondition, type InventoryItem, type InventoryPhase,
 } from '../../../functions/src/shared/inventory';
 
@@ -244,16 +246,21 @@ export function InventoryCountPage() {
   const setItem = (id: string, patch: Partial<InventoryItem>) => change(list.map((i) => (i.id === id ? { ...i, ...patch } : i)));
   const addItem = () => {
     if (list.length >= MAX_ITEMS) return toast.show(`A form holds up to ${MAX_ITEMS} items.`);
-    change([...list, { id: newId(), name: '', category: '', quantity: 1, unit: 'pcs', condition: 'good', location: list[list.length - 1]?.location ?? '', tag: '', remarks: '', photo: null }]);
+    const prev = list[list.length - 1];
+    const place = prev ? { location: prev.location, locOther: !!prev.locOther } : { location: departmentOf(c.courseName) ?? '', locOther: false };
+    change([...list, { id: newId(), name: '', category: '', quantity: 1, unit: 'pcs', condition: 'working', ...place, tag: '', remarks: '', photo: null }]);
   };
   async function upload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const sheets = await readSpreadsheetSheets(file);
+      // A PDF is read on this device like a sheet (Andy, 2026-12-16, 5A); a scanned picture has no text to read.
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const sheets = isPdf ? [{ rows: sheetFromPdfRows(await pdfRows(file).catch(() => { throw new Error('This PDF has no list the app can read. A scanned or photographed page cannot be read: type the items in, or upload the list as Excel.'); })) }] : await readSpreadsheetSheets(file);
       const found = sheets.map((s) => itemsFromSheet(s.rows, newId)).find((r) => r && r.items.length);
-      if (!found) return toast.show('No items found. The first row should name the columns, such as Item, Quantity, Condition, Location.');
+      if (!found) return toast.show(isPdf ? 'No items found in this PDF. It needs a table whose top row names the columns, such as Item, Quantity, Condition, Location. A scanned page cannot be read.' : 'No items found. The first row should name the columns, such as Item, Quantity, Condition, Location.');
+      found.items = normItems(found.items, c.courseName);
       const key = (i: InventoryItem) => `${i.name.toLowerCase()}|${i.tag.toLowerCase()}`;
       const have = new Set(list.filter((i) => i.name.trim()).map(key));
       const fresh = found.items.filter((i) => !have.has(key(i))).slice(0, MAX_ITEMS - list.length);
@@ -262,7 +269,7 @@ export function InventoryCountPage() {
     } catch (err) { toast.show(friendlyError(err)); }
   }
   function template() {
-    const csv = [INVENTORY_TEMPLATE_HEAD, ['Desktop computer', 'Electronics', '20', 'pcs', 'Good', 'Lab 1', 'ADIA-ICT-001', '']].map((r) => r.map((v) => `"${v}"`).join(',')).join('\r\n');
+    const csv = [INVENTORY_TEMPLATE_HEAD, ['Desktop computer', 'Electronics', '20', 'pcs', 'Working', departmentOf(c.courseName) ?? c.courseName, 'ADIA-ICT-001', '']].map((r) => r.map((v) => `"${v}"`).join(',')).join('\r\n');
     downloadFile(new File([csv], `Inventory-template-${c.courseName.replace(/[^A-Za-z0-9]+/g, '-')}.csv`, { type: 'text/csv' }));
   }
   async function photo(id: string, file: File) {
@@ -344,15 +351,15 @@ export function InventoryCountPage() {
       {editable && (
         <div className="row-actions inv-tools">
           <button type="button" className="btn btn-primary" onClick={addItem}>+ Add item</button>
-          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>Upload Excel or CSV</button>
+          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>Upload Excel, CSV or PDF</button>
           <button type="button" className="btn btn-quiet" onClick={template}>Download template</button>
-          <input ref={fileInput} type="file" accept=".xlsx,.csv,text/csv" hidden onChange={upload} />
+          <input ref={fileInput} type="file" accept=".xlsx,.csv,text/csv,.pdf,application/pdf" hidden onChange={upload} />
         </div>
       )}
 
       <datalist id="inv-categories">{CATEGORIES.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="inv-units">{UNITS.map((x) => <option key={x} value={x} />)}</datalist>
-      {list.length === 0 ? <p className="muted">{editable ? 'No items yet. Add them one by one, or upload an Excel or CSV list.' : 'No items.'}</p> : (
+      {list.length === 0 ? <p className="muted">{editable ? 'No items yet. Add them one by one, or upload an Excel, CSV or PDF list.' : 'No items.'}</p> : (
         <ol className="inv-items">
           {list.map((it, n) => (
             <li key={it.id} className={`inv-item inv-item-${it.condition}`}>
@@ -367,7 +374,17 @@ export function InventoryCountPage() {
                   <label className="field"><span>Condition</span>
                     <select value={it.condition} onChange={(e) => setItem(it.id, { condition: e.target.value as InventoryCondition })}>{CONDITIONS.map((k) => <option key={k} value={k}>{CONDITION_LABELS[k]}</option>)}</select>
                   </label>
-                  <label className="field"><span>Location</span><input value={it.location} maxLength={80} placeholder="e.g. Lab 1" onChange={(e) => setItem(it.id, { location: e.target.value })} /></label>
+                  <div className="field inv-loc">
+                    <label htmlFor={`loc-${it.id}`}>Location</label>
+                    <select id={`loc-${it.id}`} value={it.locOther ? OTHERS : it.location}
+                      onChange={(e) => setItem(it.id, e.target.value === OTHERS ? { locOther: true, location: '' } : { locOther: false, location: e.target.value })}>
+                      {!it.locOther && !LOCATIONS.includes(it.location) && <option value={it.location}>{it.location || 'Pick…'}</option>}
+                      {LOCATIONS.map((x) => <option key={x} value={x}>{x}</option>)}
+                      <option value={OTHERS}>{OTHERS}</option>
+                    </select>
+                    {it.locOther && <input value={it.location} maxLength={80} placeholder="Type the place" aria-label="The place" autoFocus={!it.location}
+                      onChange={(e) => setItem(it.id, { location: e.target.value })} />}
+                  </div>
                   <label className="field"><span>Serial/Tag No.</span><input value={it.tag} maxLength={60} onChange={(e) => setItem(it.id, { tag: e.target.value })} /></label>
                   <label className="field inv-remarks"><span>Remarks</span><input value={it.remarks} maxLength={300} onChange={(e) => setItem(it.id, { remarks: e.target.value })} /></label>
                   <button type="button" className="btn-link inv-remove" onClick={() => change(list.filter((x) => x.id !== it.id))} aria-label={`Remove ${it.name || 'this item'}`}>Remove</button>

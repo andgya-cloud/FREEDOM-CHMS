@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEditCount, compareCounts, countdownText, defaultDeadline, endOfDay, inventoryCountId, itemsFromSheet, lateDays, lateNote, needsReminder, type InventoryItem,
+  canEditCount, compareCounts, conditionFrom, countdownText, defaultDeadline, endOfDay, inventoryCountId, itemsFromSheet, lateDays, lateNote, needsReminder, normCondition, normItem, sheetFromPdfRows, type InventoryItem,
 } from './inventory.js';
 
-const item = (name: string, over: Partial<InventoryItem> = {}): InventoryItem => ({ id: name, name, category: '', quantity: 1, unit: 'pcs', condition: 'good', location: '', tag: '', remarks: '', ...over });
+const item = (name: string, over: Partial<InventoryItem> = {}): InventoryItem => ({ id: name, name, category: '', quantity: 1, unit: 'pcs', condition: 'working', location: '', tag: '', remarks: '', ...over });
 
 describe('inventory', () => {
   it('names one count per department, cohort and phase', () => {
@@ -40,9 +40,9 @@ describe('inventory', () => {
   });
   it('compares the end of a cohort with its start', () => {
     const start = [item('Computer', { tag: 'ADIA-001' }), item('Chair', { quantity: 20 }), item('Projector'), item('Kettle')];
-    const end = [item('Desktop computer', { tag: 'adia-001', condition: 'poor' }), item('Chair', { quantity: 18 }), item('Projector', { condition: 'missing' }), item('Printer')];
+    const end = [item('Desktop computer', { tag: 'adia-001', condition: 'notworking' }), item('Chair', { quantity: 18 }), item('Projector', { condition: 'missing' }), item('Printer')];
     const d = compareCounts(start, end);
-    expect(d.worse.map((x) => [x.name, x.was, x.now])).toEqual([['Desktop computer', 'Good', 'Poor']]);
+    expect(d.worse.map((x) => [x.name, x.was, x.now])).toEqual([['Desktop computer', 'Working', 'Not Working']]);
     expect(d.fewer.map((x) => [x.name, x.was, x.now])).toEqual([['Chair', '20 pcs', '18 pcs']]);
     expect(d.missing.map((x) => x.name)).toEqual(['Projector', 'Kettle']);
     expect(d.added.map((x) => x.name)).toEqual(['Printer']);
@@ -53,7 +53,33 @@ describe('inventory', () => {
       ['Sewing machine', '5', 'Fair', 'Room 2', 'SM-01', ''], ['', '', '', '', '', ''], ['Iron box', 2, 'broken', '', '', 'Needs repair']];
     const r = itemsFromSheet(rows, () => `i${++n}`)!;
     expect(r.items.map((i) => [i.name, i.quantity, i.condition, i.location, i.tag, i.unit])).toEqual([
-      ['Sewing machine', 5, 'fair', 'Room 2', 'SM-01', 'pcs'], ['Iron box', 2, 'broken', '', '', 'pcs']]);
+      ['Sewing machine', 5, 'working', 'Room 2', 'SM-01', 'pcs'], ['Iron box', 2, 'broken', '', '', 'pcs']]);
     expect(itemsFromSheet([['a', 'b']], () => 'x')).toBeNull();
+  });
+  it('reads old conditions and typed places the new way (Andy, 2026-12-16, 1A 3B)', () => {
+    expect(['good', 'fair', 'poor', 'broken', 'missing', 'working', 'notworking'].map(normCondition)).toEqual(['working', 'working', 'notworking', 'broken', 'missing', 'working', 'notworking']);
+    expect(conditionFrom('Not working')).toBe('notworking');
+    expect(conditionFrom('Working')).toBe('working');
+    const n = (over: Partial<InventoryItem>, dept = 'ICT') => { const r = normItem(item('X', over), dept); return [r.condition, r.location, !!r.locOther]; };
+    expect(n({ condition: 'good' as never, location: 'Comp Lab' })).toEqual(['working', 'ICT', false]);
+    expect(n({ location: 'fashion & design' })).toEqual(['working', 'Fashion and Design', false]);
+    expect(n({ location: 'Store room', locOther: true })).toEqual(['working', 'Store room', true]);
+    expect(n({ location: '' }, 'Hospitality')).toEqual(['working', 'Food Production', false]);
+  });
+  it('reads an inventory list from a PDF\'s rows', () => {
+    const cell = (text: string, x0: number, w = 20) => ({ text, x0, x1: x0 + w });
+    const rows = [[cell('ADIA INVENTORY', 10, 60)],
+      [cell('No', 10, 5), cell('Item', 20, 8), cell('Qty', 80, 6), cell('Condition', 100, 15), cell('Location', 130, 14)],
+      [cell('1', 10, 2), cell('HP EliteDesk System', 20, 50), cell('2', 84, 2), cell('Not', 100, 6), cell('Comp Lab', 130, 14)],
+      [cell('Unit', 20, 8), cell('Working', 100, 12)],
+      [cell('2', 10, 2), cell('Mouse', 20, 10), cell('10', 82, 4), cell('Working', 100, 12)],
+      [],
+      [cell('No', 10, 5), cell('Item', 20, 8), cell('Qty', 80, 6), cell('Condition', 100, 15), cell('Location', 130, 14)],
+      [cell('3', 10, 2), cell('Keyboard', 20, 14), cell('1', 84, 2), cell('Missing', 100, 12)]];
+    const grid = sheetFromPdfRows(rows);
+    let k = 0;
+    const r = itemsFromSheet(grid, () => `p${++k}`)!;
+    expect(r.items.map((i) => [i.name, i.quantity, i.condition, i.location])).toEqual([
+      ['HP EliteDesk System Unit', 2, 'notworking', 'Comp Lab'], ['Mouse', 10, 'working', ''], ['Keyboard', 1, 'missing', '']]);
   });
 });

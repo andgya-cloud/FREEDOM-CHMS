@@ -5,7 +5,7 @@ import { useAuth } from './AuthContext';
 import { useLiveDoc, useLiveQuery } from '../lib/useQuery';
 import { ESTIMATE } from '../lib/firestoreOptions';
 import { isInventoryManager } from '../../functions/src/shared/permissions';
-import type { InventoryCount } from '../../functions/src/shared/inventory';
+import { normItems, type InventoryCount } from '../../functions/src/shared/inventory';
 
 export interface InventoryCountRow extends InventoryCount {
   id: string;
@@ -44,14 +44,16 @@ export function useInventoryCounts(orgId: string) {
     return () => offs.forEach((off) => off());
   }, [orgId, key]);
   const rows = a.manager ? all.rows : Object.values(byCourse).flat();
-  const counts = useMemo(() => rows.filter((r) => !r.deletedAt), [rows]);
+  // Old conditions and typed places read the new way (Andy, 2026-12-16, 1A 3B).
+  const counts = useMemo(() => rows.filter((r) => !r.deletedAt).map((r) => ({ ...r, items: normItems(r.items, r.courseName) })), [rows]);
   const loading = a.manager ? all.loading : key.split(',').some((id) => id && !loaded[id]);
   return { counts, loading };
 }
 
 export function useInventoryCount(orgId: string, id: string) {
   const { data, loading } = useLiveDoc<InventoryCountRow>(() => (orgId && id ? doc(db, 'organizations', orgId, 'inventoryCounts', id) : null), [orgId, id]);
-  return { count: data && !data.deletedAt ? { ...data, id } : null, loading };
+  const count = useMemo(() => (data && !data.deletedAt ? { ...data, id, items: normItems(data.items, data.courseName) } : null), [data, id]);
+  return { count, loading };
 }
 
 /** An item's photo (a small JPEG kept in the database). */
