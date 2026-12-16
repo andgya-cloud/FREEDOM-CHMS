@@ -71,7 +71,9 @@ function ManagerHome({ orgId, counts, loading }: { orgId: string; counts: Invent
     const start = new Map<string, string>();
     for (const i of school.intakes) { const n = i.name.trim(); if (n && (!start.has(n) || i.startDate < start.get(n)!)) start.set(n, i.startDate); }
     for (const c of counts) if (!start.has(c.cohort)) start.set(c.cohort, '');
-    return [...start.entries()].filter(([n]) => examCohorts.byName[n]?.closed !== true).sort((x, y) => (y[1] || y[0]).localeCompare(x[1] || x[0], undefined, { numeric: true }));
+    for (const n of Object.keys(examCohorts.byName)) if (n.trim() && !start.has(n)) start.set(n, '');
+    // Graduated cohorts stay on the list for their end-of-cohort count (Andy, 2026-12-16: "Add cohort 2").
+    return [...start.entries()].sort((x, y) => (y[1] || y[0]).localeCompare(x[1] || x[0], undefined, { numeric: true }));
   }, [school.intakes, counts, examCohorts.byName]);
   const [cohort, setCohort] = useState('');
   const chosen = cohort || cohorts[0]?.[0] || '';
@@ -85,7 +87,7 @@ function ManagerHome({ orgId, counts, loading }: { orgId: string; counts: Invent
         <h1>Inventory</h1>
         {cohorts.length > 0 && (
           <label className="field inv-cohort"><span className="visually-hidden">Cohort</span>
-            <select value={chosen} onChange={(e) => setCohort(e.target.value)}>{cohorts.map(([n]) => <option key={n} value={n}>{n}</option>)}</select>
+            <select value={chosen} onChange={(e) => setCohort(e.target.value)}>{cohorts.map(([n]) => <option key={n} value={n}>{n}{examCohorts.byName[n]?.closed ? ' (graduated)' : ''}</option>)}</select>
           </label>
         )}
       </div>
