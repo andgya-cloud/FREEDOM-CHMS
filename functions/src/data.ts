@@ -7,7 +7,7 @@ import { db, FieldValue, writeAudit, type UserProfile } from './common.js';
 import { isTraining, TRAINING_ORG_ID } from './shared/organizations.js';
 import { TRAINING_ORG, trainingDocs } from './shared/training.js';
 import { todayIn } from './reports.js';
-import { can } from './shared/permissions.js';
+import { can, isLookOnly } from './shared/permissions.js';
 import {
   anonymisedGift,
   backupPath,
@@ -114,6 +114,8 @@ export const onDataRequested = onDocumentCreated(
       const profile = (await db.doc(`users/${by}`).get()).data() as UserProfile | undefined;
       if (!profile?.active || !can(profile, 'data.export')) return void (await fail('Only the pastor can do that.'));
       const kind = req.kind as string;
+      // A Viewer only downloads (Andy, 2026-12-16, 6A).
+      if (isLookOnly(profile) && kind !== 'export_all' && kind !== 'export_person') return void (await fail('This account can look but cannot change anything.'));
       const personId = (req.personId as string | null) ?? null;
       if (kind === 'reset_training') {
         if (orgId !== TRAINING_ORG_ID) return void (await fail('Practice data lives only in the practice organization.'));

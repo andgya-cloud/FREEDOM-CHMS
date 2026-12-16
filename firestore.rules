@@ -33,7 +33,15 @@ service cloud.firestore {
     // and leave a suggestion in reviewerNotes.
     function reviewerBlocked() {
       return request.method != 'get' && request.method != 'list'
-        && request.path[3] != 'reviewerNotes' && request.path[3] != 'usage';
+        && request.path[3] != 'reviewerNotes' && request.path[3] != 'usage'
+        && !viewerDownload();
+    }
+    // A Viewer (Andy, 2026-12-16, 6A) also carries "vw": they may ask for a data download, and nothing else.
+    // The server refuses any other kind of request from them (onDataRequested).
+    function viewerDownload() {
+      return request.method == 'create' && request.auth.token.get('vw', false) == true
+        && request.path[3] == 'organizations' && request.path[5] == 'dataRequests'
+        && request.resource.data.get('kind', '') in ['export_all', 'export_person'];
     }
     function has(permission) {
       return isActive() && permission in me().permissions;

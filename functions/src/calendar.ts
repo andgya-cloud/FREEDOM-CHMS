@@ -6,7 +6,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { getMessaging } from 'firebase-admin/messaging';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { db, FieldValue, requireCaller, requireString, type UserProfile } from './common.js';
-import { canAccessOrg, REVIEWER_ROLE_ID } from './shared/permissions.js';
+import { canAccessOrg, isLookOnly } from './shared/permissions.js';
 import { localDateKey } from './shared/datetime.js';
 import { letterheadFor } from './shared/pettyVoucher.js';
 import { poweredByHtml } from './shared/poweredBy.js';
@@ -86,7 +86,7 @@ async function loadPeople(): Promise<{ users: Map<string, UserProfile>; tokens: 
 
 function recipientsFor(org: OrgInfo, e: CalendarEvent, people: Awaited<ReturnType<typeof loadPeople>>): Recipient[] {
   const uids = new Set(reminderUids(e));
-  if (e.remindAll) for (const [uid, u] of people.users) if (canAccessOrg(u, org.id) && u.roleId !== REVIEWER_ROLE_ID) uids.add(uid);
+  if (e.remindAll) for (const [uid, u] of people.users) if (canAccessOrg(u, org.id) && !isLookOnly(u)) uids.add(uid);
   const out: Recipient[] = [];
   for (const uid of uids) {
     const u = people.users.get(uid);

@@ -4,7 +4,7 @@ import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProf
 import { canSign, directorSelf, requireMember, requireSelfOrKeeper, verifyPin } from './pettyPins.js';
 import { isDirector, personKey } from './pettyContacts.js';
 import { requireMonthOpen } from './pettyMonths.js';
-import { canAccessOrg, isPettyTitle } from './shared/permissions.js';
+import { canAccessOrg, isLookOnly, isPettyTitle } from './shared/permissions.js';
 import { PETTY_CASH_ORG_TYPES, canTopUpAlone, itemsTotalCents, pettyCashCategoriesFor } from './shared/pettyCash.js';
 import { nairobiMoment, readPastSheets, renumberShift, sequenceOf } from './shared/pettyPast.js';
 
@@ -53,7 +53,7 @@ export const importPastPetty = onCall(CALLABLE, async (request) => {
   const people = new Map<string, { uid: string; name: string; title: string; director: boolean }>();
   for (const d of (await db.collection('users').get()).docs) {
     const u = d.data() as UserProfile;
-    if (!canAccessOrg(u, orgId)) continue;
+    if (!canAccessOrg(u, orgId) || isLookOnly(u)) continue;
     const key = personKey(u.displayName ?? '');
     if (key && !people.has(key)) people.set(key, { uid: d.id, name: u.displayName ?? '', title: isPettyTitle(u.pettyTitle) ? u.pettyTitle! : '', director: isDirector(u) });
   }

@@ -3,7 +3,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import type { AccessProfile, Permission } from './shared/permissions.js';
-import { can, REVIEWER_ROLE_ID } from './shared/permissions.js';
+import { can, isLookOnly, isViewer } from './shared/permissions.js';
 
 if (getApps().length === 0) initializeApp();
 
@@ -36,14 +36,17 @@ export interface Caller {
 }
 
 /** Loads the signed-in caller and checks they are active (and hold `permission`, if given). */
-export async function requireCaller(request: CallableRequest, permission?: Permission, opts: { reviewerOk?: boolean } = {}): Promise<Caller> {
+export async function requireCaller(request: CallableRequest, permission?: Permission, opts: { reviewerOk?: boolean; viewerOk?: boolean } = {}): Promise<Caller> {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in.');
   const snap = await db.doc(`users/${request.auth.uid}`).get();
   const profile = snap.data() as UserProfile | undefined;
   if (!profile || !profile.active) throw new HttpsError('permission-denied', 'This account is not active.');
   // A Reviewer changes nothing anywhere (Andy, 2026-11-11): only reading actions. Their thoughts go in My reviews.
-  if (profile.roleId === REVIEWER_ROLE_ID && !opts.reviewerOk) {
-    throw new HttpsError('permission-denied', 'Reviewers look at everything but change nothing. Please write what you noticed in ✍️ My reviews.');
+  // A Viewer (Andy, 2026-12-16) is the same: they look at everything and change nothing.
+  if (isLookOnly(profile) && !opts.reviewerOk && !(opts.viewerOk && isViewer(profile))) {
+    throw new HttpsError('permission-denied', isViewer(profile)
+      ? 'This account can look at everything but cannot change anything.'
+      : 'Reviewers look at everything but change nothing. Please write what you noticed in ✍️ My reviews.');
   }
   if (permission && !can(profile, permission)) {
     throw new HttpsError('permission-denied', 'You do not have permission to do that.');

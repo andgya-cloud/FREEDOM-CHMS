@@ -151,8 +151,8 @@ export const classRegister = onCall({ invoker: 'public', memory: '256MiB', timeo
   if (action === 'word') return laterWord(request, orgId, org, d);
   if (action === 'progress') return progressPage(orgId, org, text(d.token, 200));
 
-  // ---- staff ----
-  const caller = await requireCaller(request);
+  // ---- staff ---- (a Viewer reads the names and the class summary; Andy, 2026-12-16)
+  const caller = await requireCaller(request, undefined, { viewerOk: action === 'meetNames' || action === 'classSummary' });
   if (!canAccessOrg(caller.profile, orgId)) throw new HttpsError('permission-denied', 'You do not have access to that organization.');
 
   if (action === 'key') {

@@ -10,7 +10,7 @@ import { classOf } from './shared/hopeClasses.js';
 import { canDeletePhotoReport } from './shared/hopePhotos.js';
 import { firstName } from './shared/people.js';
 import { poweredByHtml } from './shared/poweredBy.js';
-import { canAccessOrg, canKeepAccounts } from './shared/permissions.js';
+import { canAccessOrg, canKeepAccounts, isLookOnly } from './shared/permissions.js';
 import {
   amountLabel, BIO_MAX, cleanAmount, cleanPledge, cleanSettings, heldChildren, holdUntil, listed, pledgeFor, pledgeRef,
   receivedText, thankYouText, SAFETY_PROMISE, DATA_CONSENT, updateText, giftLines, needsMoney, type CentreGift, type PledgeForm, type PledgeState, type SponsorSettings,
@@ -224,7 +224,7 @@ export const hopeSponsor = onCall({ invoker: 'public', memory: '512MiB', timeout
     return { settings, children: rows, pledges: list, today };
   }
 
-  if (caller.profile.roleId === 'reviewer') throw new HttpsError('permission-denied', 'Reviewers look at everything but change nothing.');
+  if (isLookOnly(caller.profile)) throw new HttpsError('permission-denied', 'This account looks at everything but changes nothing.');
 
   if (action === 'settings') {
     const s = cleanSettings(data.settings);

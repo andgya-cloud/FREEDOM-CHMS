@@ -3,7 +3,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { FieldPath } from 'firebase-admin/firestore';
 import { db, FieldValue, requireCaller, requireString, type UserProfile } from './common.js';
-import { canAccessOrg, isAttachmentKeeper, PRINCIPAL_ROLE_ID } from './shared/permissions.js';
+import { canAccessOrg, isAttachmentKeeper, isLookOnly, PRINCIPAL_ROLE_ID } from './shared/permissions.js';
 import { cohortKey } from './shared/examCohorts.js';
 import { EXAM_COMPONENTS, type ExamComponent } from './shared/exams.js';
 import { examEventId, lastExamDate, type ExamTimetable } from './shared/timetable.js';
@@ -29,7 +29,7 @@ export const timetableOptions = onCall({ invoker: 'public' }, async (request) =>
     lecturer: String(d.get('teacherName') || d.get('ownerName') || ''), lecturerUid: String(d.get('ownerUid') ?? ''),
   })).sort((a, b) => a.name.localeCompare(b.name));
   const staff = users.docs.map((d) => ({ uid: d.id, u: d.data() as UserProfile }))
-    .filter(({ u }) => canAccessOrg(u, orgId) && (u.roleId === PRINCIPAL_ROLE_ID || ['admin', 'head', 'trainer'].includes(u.roleId ?? '') || perms(u).some((p) => p === 'exams.mark' || p === 'exams.manage')))
+    .filter(({ u }) => canAccessOrg(u, orgId) && !isLookOnly(u) && (u.roleId === PRINCIPAL_ROLE_ID || ['admin', 'head', 'trainer'].includes(u.roleId ?? '') || perms(u).some((p) => p === 'exams.mark' || p === 'exams.manage')))
     .map(({ uid, u }) => ({ uid, name: u.displayName || u.email }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return { courses, staff };

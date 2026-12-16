@@ -6,7 +6,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { getStorage } from 'firebase-admin/storage';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProfile } from './common.js';
-import { can, canAccessOrg, canKeepAccounts, isHostManagerAt, isPrayerManager, limitedCan, REVIEWER_ROLE_ID } from './shared/permissions.js';
+import { can, canAccessOrg, canKeepAccounts, isHostManagerAt, isPrayerManager, isLookOnly, isViewer, limitedCan } from './shared/permissions.js';
 import { letterheadFor } from './shared/pettyVoucher.js';
 import { localDateKey } from './shared/datetime.js';
 import { poweredByHtml } from './shared/poweredBy.js';
@@ -141,7 +141,7 @@ async function send(org: Org, to: { name: string; email: string }[], subject: st
 async function managersOf(team: Team, orgId: string): Promise<{ name: string; email: string }[]> {
   const snap = await db.collection('users').where('active', '==', true).get();
   return snap.docs.map((d) => d.data() as UserProfile)
-    .filter((u) => u.roleId !== REVIEWER_ROLE_ID && isEmail(u.email ?? '')
+    .filter((u) => !isLookOnly(u) && isEmail(u.email ?? '')
       && (team === 'prayer' ? isPrayerManager(u, orgId) : isHostManagerAt(u, orgId)))
     .map((u) => ({ name: u.displayName || u.email, email: u.email }));
 }
@@ -212,12 +212,13 @@ export const serviceHosts = onCall({ invoker: 'public', memory: '512MiB', timeou
     };
   }
 
-  const caller = await requireCaller(request, undefined, { reviewerOk: action === 'downloadDoc' && team === 'host' });
+  const caller = await requireCaller(request, undefined, { reviewerOk: action === 'downloadDoc' && team === 'host', viewerOk: action === 'downloadDoc' });
   // Sunday prayer is its own (Andy, 2026-11-26): Andy, Doreen and whoever they tick, even from another organization.
   if (team === 'prayer') {
-    if (!isPrayerManager(caller.profile, orgId)) throw new HttpsError('permission-denied', 'Only Mr Andrew, Doreen and the people they choose plan the Sunday prayer schedule.');
+    const viewing = action === 'downloadDoc' && isViewer(caller.profile) && canAccessOrg(caller.profile, orgId);
+    if (!isPrayerManager(caller.profile, orgId) && !viewing) throw new HttpsError('permission-denied', 'Only Mr Andrew, Doreen and the people they choose plan the Sunday prayer schedule.');
   } else {
-    const reviewer = action === 'downloadDoc' && caller.profile.roleId === REVIEWER_ROLE_ID && canAccessOrg(caller.profile, orgId);
+    const reviewer = action === 'downloadDoc' && isLookOnly(caller.profile) && canAccessOrg(caller.profile, orgId);
     if (!isHostManagerAt(caller.profile, orgId) && !reviewer) {
       throw new HttpsError('permission-denied', `Only Mr Andrew and the leaders he chooses plan the ${info.title.toLowerCase()} schedule.`);
     }

@@ -7,7 +7,7 @@ import { proofAge } from './directorProof.js';
 import { appUrl, CIRCLE_SECRETS, circleContacts, circleLeadEmails, circleMailer, circlePeopleOf, circlePerson, EMAIL, keepTestMail, nextNumber } from './circleKit.js';
 import { circleOf, isCircleType, type CircleType } from './shared/circles.js';
 import { db, FieldValue, requireCaller, requireString, requireStringArray, writeAudit, type UserProfile } from './common.js';
-import { canAccessOrg } from './shared/permissions.js';
+import { canAccessOrg, isLookOnly } from './shared/permissions.js';
 import { plainName } from './pettyContacts.js';
 import { localDateKey } from './shared/datetime.js';
 import {
@@ -40,7 +40,8 @@ async function nextChatRef(orgId: string, type: CircleType): Promise<string> {
  * The old safeguarding notes are moved in the first time a reader opens the list (10A).
  */
 export const hopeChats = onCall({ invoker: 'public', memory: '512MiB', timeoutSeconds: 120, secrets: CIRCLE_SECRETS }, async (request) => {
-  const caller = await requireCaller(request);
+  // A Viewer reads every conversation, look-only (Andy, 2026-12-16, 3A).
+  const caller = await requireCaller(request, undefined, { viewerOk: (['summary', 'list', 'messages', 'file'] as unknown[]).includes((request.data as { action?: unknown } | null)?.action) });
   const me = caller.profile as UserProfile;
   const data = (request.data ?? {}) as Record<string, unknown>;
   const orgId = requireString(data.orgId, 'the organization', { max: 80 });
@@ -177,7 +178,7 @@ export const hopeChats = onCall({ invoker: 'public', memory: '512MiB', timeoutSe
   if (action === 'messages') {
     const msgs = (await ref.collection('messages').orderBy('at').get()).docs.map((d) => ({ id: d.id, ...(d.data() as ChatMessage) }));
     const change: Record<string, unknown> = {};
-    if (chat.seen?.[caller.uid] !== chat.lastAt) { change[`seen.${caller.uid}`] = chat.lastAt; change[`seenNames.${caller.uid}`] = myName; }
+    if (!isLookOnly(me) && chat.seen?.[caller.uid] !== chat.lastAt) { change[`seen.${caller.uid}`] = chat.lastAt; change[`seenNames.${caller.uid}`] = myName; }
     if (!chat.ref) { chat.ref = await nextChatRef(orgId, type); change.ref = chat.ref; }
     if (Object.keys(change).length) await ref.update(change);
     chat.seen = { ...chat.seen, [caller.uid]: chat.lastAt }; chat.seenNames = { ...chat.seenNames, [caller.uid]: myName };

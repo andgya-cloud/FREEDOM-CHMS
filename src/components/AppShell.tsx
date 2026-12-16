@@ -15,7 +15,7 @@ import { QuickSearch } from './QuickSearch';
 import { AdiaIcon } from './icons';
 import { useAuth } from '../state/AuthContext';
 import { PETTY_CASH_ORG_TYPES, pettyCashBase } from '../../functions/src/shared/pettyCash';
-import { FINANCE_ROLE_ID, isHopeHelperRole, TEACHER_ROLE_ID, isDirectorProfile, isReviewer, isInventoryManager, isLibraryManager, LABTECH_ROLE_ID, LIBRARIAN_ROLE_ID, SIGNATORY_ROLE_ID, TRAINER_ROLE_ID, USHER_ROLE_ID } from '../../functions/src/shared/permissions';
+import { FINANCE_ROLE_ID, isHopeHelperRole, TEACHER_ROLE_ID, isDirectorProfile, isReviewer, isViewer, isInventoryManager, isLibraryManager, LABTECH_ROLE_ID, LIBRARIAN_ROLE_ID, SIGNATORY_ROLE_ID, TRAINER_ROLE_ID, USHER_ROLE_ID } from '../../functions/src/shared/permissions';
 import { InventoryDueBanner } from '../pages/inventory/InventoryBanner';
 import { AiDot } from './Ai';
 import { roleRedirect } from '../lib/roleAccess';
@@ -345,13 +345,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
   // A Reviewer (Andy, 2026-11-11): looks at everything, changes nothing, writes reviews in My reviews.
   const reviewing = isReviewer(profile) && !!current;
-  setReviewing(reviewing);
+  // A Viewer (Andy, 2026-12-16, 7A): the same look-only ribbon, without reviews or their reminders.
+  const viewing = isViewer(profile) && !!current && !current.training;
+  setReviewing(reviewing ? 'reviewer' : viewing ? 'viewer' : '');
   const notices = (
     <>
       {usingEmulators && <div className="dev-ribbon">Local test server. Nothing here is live data.</div>}
       {current?.training && <div className="dev-ribbon" role="status">Practice mode. Everything here is made up and is never mixed with real records.</div>}
       {reviewing && <div className="dev-ribbon reviewer-ribbon" role="status">Reviewer: look around everything; nothing can be changed. <Link to={`/reviews?from=${encodeURIComponent(location.pathname)}`}>✍️ Write a review</Link></div>}
       {reviewing && <ReviewerReminder />}
+      {viewing && <div className="dev-ribbon reviewer-ribbon" role="status">👁 View only: you can see everything, but nothing can be changed.</div>}
       {showInstall && <InstallBanner />}
       {current?.type === 'college' && (counter || (!!profile && isInventoryManager(profile))) && <InventoryDueBanner />}
     </>

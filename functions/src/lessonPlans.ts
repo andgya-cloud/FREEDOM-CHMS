@@ -90,7 +90,7 @@ export const lessonPlans = onCall({ invoker: 'public', memory: '1GiB', timeoutSe
   const data = (request.data ?? {}) as Record<string, unknown>;
   const action = String(data.action ?? '');
   // 8A: only the teacher, the principal and Mr Andrew; a Reviewer may see the list but not open plans.
-  const caller = await requireCaller(request, undefined, { reviewerOk: action === 'courses' });
+  const caller = await requireCaller(request, undefined, { reviewerOk: action === 'courses', viewerOk: ['roster', 'download'].includes(action) });
   const me = caller.profile as Profile;
   const orgId = requireString(data.orgId, 'the organization', { max: 80 });
   if (!canAccessOrg(me, orgId)) throw new HttpsError('permission-denied', 'You do not have access to this organization.');

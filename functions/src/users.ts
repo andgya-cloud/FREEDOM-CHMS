@@ -1,7 +1,7 @@
 import { cleanKeyInJobs, type CounterJob } from './shared/counters.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, auth, FieldValue, requireCaller, requireString, requireStringArray, writeAudit, type UserProfile } from './common.js';
-import { DEFAULT_ROLES, HELPER_ROLE_ID, TEACHER_ROLE_ID, SS_TEACHER_ROLE, REVIEWER_ROLE_ID, isDirectorProfile, TEAM_ROLE_ID, TRAINER_ROLE_ID, can, canKeepAccounts, canManageTeamAccount, accountPermissions, isDefaultRoleId, isPettyTitle, LIMITED_TICKS, type LimitedTick, type RoleDefinition } from './shared/permissions.js';
+import { DEFAULT_ROLES, HELPER_ROLE_ID, TEACHER_ROLE_ID, SS_TEACHER_ROLE, REVIEWER_ROLE_ID, VIEWER_ROLE_ID, ANDY_ONLY_ROLES, isDirectorProfile, TEAM_ROLE_ID, TRAINER_ROLE_ID, can, canKeepAccounts, canManageTeamAccount, accountPermissions, isDefaultRoleId, isPettyTitle, LIMITED_TICKS, type LimitedTick, type RoleDefinition } from './shared/permissions.js';
 import { passwordProblems } from './shared/password.js';
 import { normalizePhone } from './shared/phone.js';
 import { passwordInUse, saveSigningPassword } from './pettyPins.js';
@@ -54,13 +54,17 @@ const PASSWORDS = { invoker: 'public', memory: '1GiB', timeoutSeconds: 120 } as 
  */
 async function reviewerMark(uid: string, roleId: string) {
   const claims = { ...((await auth.getUser(uid)).customClaims ?? {}) };
-  if (roleId === REVIEWER_ROLE_ID) claims.rv = true;
+  // A Viewer (Andy, 2026-12-16) carries "rv" too, so the rules refuse their changes, and "vw", which lets them ask
+  // for a data download (6A).
+  if (roleId === REVIEWER_ROLE_ID || roleId === VIEWER_ROLE_ID) claims.rv = true;
   else delete claims.rv;
+  if (roleId === VIEWER_ROLE_ID) claims.vw = true;
+  else delete claims.vw;
   await auth.setCustomUserClaims(uid, claims);
 }
 
 /** Reviewer accounts are Andy's alone (Andy, 2026-11-11, 6B). */
-const ONLY_ANDY_REVIEWERS = 'Only Mr Andrew can add or change Reviewer accounts.';
+const ONLY_ANDY_REVIEWERS = 'Only Mr Andrew can add or change Reviewer and Viewer accounts.';
 
 async function loadRole(roleId: string, byUid?: string): Promise<RoleDefinition> {
   const ref = db.doc(`roles/${roleId}`);
@@ -210,7 +214,7 @@ export const createUser = onCall(PASSWORDS, async (request) => {
   const pettyTitle = teamOnly ? '' : pettyTitleFrom(data.pettyTitle);
   const phone = phoneFrom(data.phone);
   const dept = roleId === TRAINER_ROLE_ID ? await trainerDepartments(data.departments, orgIds) : { trainerCourseIds: [], registerClasses: [] };
-  if (roleId === REVIEWER_ROLE_ID && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
+  if (ANDY_ONLY_ROLES.includes(roleId) && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
   const role = await loadRole(roleId, caller.uid);
   const allOrgs = role.isOwner ? true : !teamOnly && data.allOrgs === true;
   if (teamOnly && !canManageTeamAccount(caller.profile, { roleId, allOrgs, orgIds })) {
@@ -296,7 +300,7 @@ export const updateUser = onCall(CALLABLE, async (request) => {
   if (teamOnly && !canManageTeamAccount(caller.profile, merged)) throw new HttpsError('permission-denied', OUTSIDE_TEAM);
   const limited = await limitedAccess(caller.profile, current.limitedCan ?? [], teamOnly ? undefined : data.limitedCan);
   const keyInJobs = keyInAccess(caller.profile, (current as { keyInJobs?: string[] }).keyInJobs ?? [], teamOnly ? undefined : data.keyInJobs);
-  if ((merged.roleId === REVIEWER_ROLE_ID || current.roleId === REVIEWER_ROLE_ID) && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
+  if ((ANDY_ONLY_ROLES.includes(merged.roleId) || ANDY_ONLY_ROLES.includes(current.roleId)) && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
   const role = await loadRole(merged.roleId, caller.uid);
   const currentRole = await loadRole(current.roleId);
   if (role.isOwner) merged.allOrgs = true;

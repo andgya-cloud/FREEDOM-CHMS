@@ -163,7 +163,22 @@ const REVIEWER_SEES: Permission[] = ['people.read', 'people.write', 'attendance.
   'payroll.manage', 'payroll.approve', 'exams.mark', 'exams.manage', 'school.manage', 'fees.balances'];
 export const isReviewer = (profile: { roleId?: string } | null | undefined) => profile?.roleId === REVIEWER_ROLE_ID;
 
-export const DEFAULT_ROLES: Record<'pastor' | 'admin' | 'head' | 'staff' | 'signatory' | 'principal' | 'trainer' | 'labtech' | 'librarian' | 'usher' | 'finance' | 'helper' | 'teacher' | 'ssteacher' | 'youth' | 'reviewer', RoleDefinition> = {
+/**
+ * A Viewer (Andy, 2026-12-16, 1A-7A; first for Josh Mitchel and Wade Haskins): sees everything in the places ticked
+ * on their account (money, pastoral notes, private conversations, staff accounts, children's private notes) and may
+ * download, but changes nothing anywhere, like a Reviewer. Unlike a Reviewer they are never asked to write reviews,
+ * and they never see Speak up reports, so the people who report stay safe (5A). They hold no team.manage, so they
+ * never count as an organisation head, and they are left out of every signer, reminder and email list.
+ */
+export const VIEWER_ROLE_ID = 'viewer';
+const VIEWER_SEES: Permission[] = PERMISSIONS.filter((p) => p !== 'team.manage');
+export const isViewer = (profile: { roleId?: string } | null | undefined) => profile?.roleId === VIEWER_ROLE_ID;
+/** Reviewers and Viewers: they look, and the rules and the server refuse every change they try. */
+export const isLookOnly = (profile: { roleId?: string } | null | undefined) => isReviewer(profile) || isViewer(profile);
+/** Roles only Andy may give or take away. */
+export const ANDY_ONLY_ROLES: readonly string[] = [REVIEWER_ROLE_ID, VIEWER_ROLE_ID];
+
+export const DEFAULT_ROLES: Record<'pastor' | 'admin' | 'head' | 'staff' | 'signatory' | 'principal' | 'trainer' | 'labtech' | 'librarian' | 'usher' | 'finance' | 'helper' | 'teacher' | 'ssteacher' | 'youth' | 'reviewer' | 'viewer', RoleDefinition> = {
   pastor: { name: 'Pastor', isOwner: true, permissions: [...PERMISSIONS] },
   admin: {
     name: 'Admin',
@@ -205,6 +220,7 @@ export const DEFAULT_ROLES: Record<'pastor' | 'admin' | 'head' | 'staff' | 'sign
   // and writes in the Youth room. Everything goes through the server, so no permissions.
   youth: { name: 'Youth leader', permissions: [] },
   reviewer: { name: 'Reviewer', permissions: REVIEWER_SEES },
+  viewer: { name: 'Viewer (sees everything, changes nothing)', permissions: VIEWER_SEES },
 };
 
 export const USHER_ROLE_ID = 'usher';
@@ -299,6 +315,7 @@ export function canManageTeamAccount(head: AccessProfile | null | undefined, acc
  */
 export function accountPermissions(roleId: string, role: RoleDefinition | undefined, extraPermissions: readonly string[] = []): Permission[] {
   const all = effectivePermissions(role, extraPermissions);
+  if (roleId === VIEWER_ROLE_ID) return all.filter((p) => p !== 'team.manage');
   return roleId === TRAINER_ROLE_ID ? all.filter((p) => p !== 'people.read') : all;
 }
 

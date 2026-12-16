@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { auth, db, FieldValue, requireCaller, requireString, writeAudit, type UserProfile } from './common.js';
 import { proofAge } from './directorProof.js';
-import { canAccessOrg, canKeepAccounts, isPettyTitle } from './shared/permissions.js';
+import { canAccessOrg, canKeepAccounts, isLookOnly, isPettyTitle } from './shared/permissions.js';
 import { PETTY_CASH_ORG_TYPES, canTopUpAlone, checkPin, fundStatusAfter, fundSummary, parseAmountCents, PIN_LOCK_MINUTES, PIN_MAX_TRIES, REQUEST_SIGNATURES_NEEDED, waitingForAccountant, DIRECTOR_LIMIT_CENTS, directorSigned, overDirectorLimit, waitingForDirector, type PettyCashSignature } from './shared/pettyCash.js';
 import { ACCOUNTANT_TITLE } from './shared/permissions.js';
 import { contactEmail, isDirector, personKey } from './pettyContacts.js';
@@ -39,7 +39,7 @@ export async function saveSigningPassword(uid: string, password: string) {
 
 /** Who may sign in this organization: requests need check/approve/authorize, top-ups and resets authorize. */
 export function canSign(profile: UserProfile | undefined, orgId: string, kind: 'request' | 'fund') {
-  if (!profile?.active || !canAccessOrg(profile, orgId)) return false;
+  if (!profile?.active || !canAccessOrg(profile, orgId) || isLookOnly(profile)) return false;
   const p = profile.permissions ?? [];
   if (p.includes('users.manage')) return true;
   return kind === 'fund' ? p.includes('pettycash.authorize') : p.some((x) => ['pettycash.check', 'pettycash.approve', 'pettycash.authorize'].includes(x));

@@ -4,6 +4,7 @@ import { logger } from 'firebase-functions/v2';
 import { FieldValue, type DocumentData, type QuerySnapshot } from 'firebase-admin/firestore';
 import { jsPDF } from 'jspdf';
 import { db } from './common.js';
+import { isLookOnly } from './shared/permissions.js';
 import { ANTHROPIC_API_KEY, weeklyBriefing } from './aiCore.js';
 import { numberFacts } from './shared/aiWrite.js';
 import { DEFAULT_TIME_ZONE, zonedParts } from './shared/datetime.js';
@@ -141,7 +142,7 @@ async function recipientsFor(orgId: string, settings: ReportSettings): Promise<R
     const d = u.data()!;
     const perms = (d.permissions as string[] | undefined) ?? [];
     const inOrg = d.allOrgs === true || ((d.orgIds as string[] | undefined) ?? []).includes(orgId);
-    if (d.active !== true || !inOrg || !d.email || !perms.includes('people.read')) return [];
+    if (d.active !== true || !inOrg || !d.email || !perms.includes('people.read') || isLookOnly(d)) return [];
     return [{ uid: u.id, email: d.email as string, name: (d.displayName as string | undefined) ?? '', pastoral: perms.includes('pastoral.read'), giving: perms.includes('finance.reports') }];
   });
 }

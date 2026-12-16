@@ -5,7 +5,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import nodemailer from 'nodemailer';
 import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProfile } from './common.js';
-import { canAccessOrg, PRINCIPAL_ROLE_ID, TRAINER_ROLE_ID } from './shared/permissions.js';
+import { canAccessOrg, isLookOnly, PRINCIPAL_ROLE_ID, TRAINER_ROLE_ID } from './shared/permissions.js';
 import { EXAM_COMPONENTS, type ExamComponent } from './shared/exams.js';
 import { examNoticeHtml, examNoticeSubject, examNoticeText, type ExamNotice, type ExamNoticeKind } from './shared/examNotices.js';
 import { letterheadFor } from './shared/pettyVoucher.js';
@@ -31,7 +31,7 @@ export const listExamTrainers = onCall(CALLABLE, async (request) => {
   const users = await db.collection('users').where('active', '==', true).get();
   const trainers = users.docs
     .filter((d) => { const u = d.data() as UserProfile; const p = perms(u); // The principal is in every list, whatever her saved permissions say (Andy, 2026-10-29, 1C).
-      return canAccessOrg(u, orgId) && (u.roleId === PRINCIPAL_ROLE_ID || p.includes('exams.mark') || p.includes('exams.manage') || p.includes('users.manage')); })
+      return canAccessOrg(u, orgId) && !isLookOnly(u) && (u.roleId === PRINCIPAL_ROLE_ID || p.includes('exams.mark') || p.includes('exams.manage') || p.includes('users.manage')); })
     .map((d) => { const u = d.data() as UserProfile; return { uid: d.id, name: u.displayName || u.email, phone: u.phone ?? '', departments: (u as { trainerCourseIds?: string[] }).trainerCourseIds ?? [], lecturer: u.roleId === TRAINER_ROLE_ID }; })
     .sort((a, b) => a.name.localeCompare(b.name));
   return { trainers };
@@ -43,7 +43,7 @@ interface Principal { uid: string; name: string; email: string; phone: string }
 async function principalsOf(orgId: string): Promise<Principal[]> {
   const users = (await db.collection('users').where('active', '==', true).get()).docs
     .map((d) => ({ uid: d.id, u: d.data() as UserProfile }))
-    .filter(({ u }) => canAccessOrg(u, orgId));
+    .filter(({ u }) => canAccessOrg(u, orgId) && !isLookOnly(u));
   const role = users.filter(({ u }) => u.roleId === PRINCIPAL_ROLE_ID);
   const picked = role.length ? role : users.filter(({ u }) => perms(u).includes('exams.manage') && !perms(u).includes('users.manage'));
   return picked.map(({ uid, u }) => ({ uid, name: u.displayName || u.email, email: u.email, phone: u.phone ?? '' }));

@@ -8,7 +8,7 @@
  * Notes and fees are reached only through the hopeRecords Cloud Function.
  */
 import { canDeletePhotoReport, isHopeDirector } from './hopePhotos.js';
-import { can, canAccessOrg, canKeepAccounts, type AccessProfile } from './permissions.js';
+import { can, canAccessOrg, canKeepAccounts, isViewer, type AccessProfile } from './permissions.js';
 
 type Profile = (AccessProfile & { displayName?: string; roleId?: string }) | null | undefined;
 const plain = (n: string) => n.toLowerCase().replace(/[^a-z]/g, '');
@@ -48,7 +48,8 @@ export interface ChildNote {
 }
 
 /** Reads and writes notes, and opens Records: the Director, Andy and Doreen (5A). */
-export const canReadNotes = (p: Profile, orgId: string) => canDeletePhotoReport(p, orgId);
+// A Viewer reads them too, look-only (Andy, 2026-12-16, 4A).
+export const canReadNotes = (p: Profile, orgId: string) => canDeletePhotoReport(p, orgId) || (isViewer(p) && canAccessOrg(p, orgId));
 /** Anyone who can change a child's details may write the leaving note when they mark a child departing. */
 export const canAddLeavingNote = (p: Profile, orgId: string) => canReadNotes(p, orgId) || (canAccessOrg(p, orgId) && can(p, 'people.write'));
 

@@ -6,7 +6,7 @@
  * WhatsApp is a button, never automatic (7A). Only the Director, Andy and Doreen delete, and a deleted list keeps who
  * deleted what (8A). Files sit in Storage, reached only through the hopePhotoReports Cloud Function.
  */
-import { can, canAccessOrg, canKeepAccounts, isReviewer, type AccessProfile } from './permissions.js';
+import { can, canAccessOrg, canKeepAccounts, isLookOnly, type AccessProfile } from './permissions.js';
 import {
   circleApprover, circleKeeper, circleOf, circleReader, circleRef, circleSender, HOPE_BOARD_NAMES, isKindOf, KIND_EMOJI, kindLabel,
   type CircleKind, type CircleType,
@@ -291,7 +291,7 @@ type Profile = (AccessProfile & { displayName?: string; roleId?: string }) | nul
 
 /** The Director is the Hope Centre's organization head. */
 export function isHopeDirector(p: Profile, orgId: string): boolean {
-  return canAccessOrg(p, orgId) && (p?.roleId === 'head' || can(p, 'team.manage'));
+  return canAccessOrg(p, orgId) && !isLookOnly(p) && (p?.roleId === 'head' || can(p, 'team.manage'));
 }
 
 /** Anyone who works at the Hope Centre may send one: the Director, staff and helpers (2A). */
@@ -308,7 +308,7 @@ export function canSeeAllPhotoReports(p: Profile, orgId: string, type: CircleTyp
 }
 
 /** A Reviewer reads every report and win, look-only (Andy, 2026-11-11); never the private conversations. */
-export const canReviewPhotoReports = (p: Profile, orgId: string) => isReviewer(p) && canAccessOrg(p, orgId);
+export const canReviewPhotoReports = (p: Profile, orgId: string) => isLookOnly(p) && canAccessOrg(p, orgId);
 
 /** Only the Director, Andy and Doreen delete (8A). */
 export function canDeletePhotoReport(p: Profile, orgId: string, type: CircleType = 'ministry'): boolean {
