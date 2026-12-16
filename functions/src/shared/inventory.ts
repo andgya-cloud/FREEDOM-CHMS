@@ -131,6 +131,30 @@ export function defaultDeadline(phase: InventoryPhase, today: string, cohortStar
   return auto && auto >= today ? auto : addDays(today, 14);
 }
 
+/**
+ * Every cohort counts twice (Andy, 2026-12-16, 2A 3A 4A): the start count opens by itself on the cohort's start
+ * date and is due 14 days later; the end count opens 3 weeks before graduation (Exam Records' date) and is due a
+ * week before it. A count whose time passed without being opened is "Not done"; Admin can still open it late.
+ */
+export const START_DUE_DAYS = 14;
+export const END_OPENS_BEFORE = 21;
+export const END_DUE_BEFORE = 7;
+export type PhaseState = 'waiting' | 'due' | 'missed' | 'nodate';
+export interface PhasePlan { state: PhaseState; opensOn: string | null; deadline: string | null }
+export function phasePlan(phase: InventoryPhase, today: string, startDate: string | null | undefined, graduation: string | null | undefined): PhasePlan {
+  const base = phase === 'start' ? startDate : graduation;
+  if (!base || !/^\d{4}-\d{2}-\d{2}$/.test(base)) return { state: 'nodate', opensOn: null, deadline: null };
+  const opensOn = phase === 'start' ? base : addDays(base, -END_OPENS_BEFORE);
+  const deadline = phase === 'start' ? addDays(base, START_DUE_DAYS) : addDays(base, -END_DUE_BEFORE);
+  return { state: today < opensOn ? 'waiting' : today <= deadline ? 'due' : 'missed', opensOn, deadline };
+}
+
+/** "Cohort 5" after "Cohort 4"; blank when the names don't follow that pattern. */
+export function nextCohortName(names: string[]): string {
+  const nums = names.map((n) => /^cohort\s*(\d+)$/i.exec(n.trim())?.[1]).filter(Boolean).map(Number);
+  return nums.length ? `Cohort ${Math.max(...nums) + 1}` : names.length ? '' : 'Cohort 1';
+}
+
 /** The moment a "YYYY-MM-DD" day ends in Nairobi. */
 export const endOfDay = (key: string) => {
   const [y, m, d] = key.split('-').map(Number);

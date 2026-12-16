@@ -9,7 +9,9 @@ import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProf
 import { canAccessOrg, INVENTORY_MANAGER_ROLES, isInventoryManager } from './shared/permissions.js';
 import { letterheadFor } from './shared/pettyVoucher.js';
 import { localDateKey } from './shared/datetime.js';
-import { needsReminder, phaseTitle, reminderSubject, reminderText, type InventoryCount } from './shared/inventory.js';
+import {
+  carryForward, INVENTORY_PHASES, inventoryCountId, needsReminder, phasePlan, phaseTitle, reminderSubject, reminderText, type InventoryCount,
+} from './shared/inventory.js';
 
 // ADIA's Gmail and its app password, the same ones petty cash and Exam Records emails go from.
 const PETTY_EMAIL_APP_PASSWORD = defineSecret('PETTY_EMAIL_APP_PASSWORD');
@@ -69,10 +71,64 @@ export async function remindInventory(now = new Date()): Promise<number> {
   return sent;
 }
 
+/**
+ * Opens each cohort's start and end counts by themselves when their time comes (Andy, 2026-12-16, 2A): one form
+ * per department, due on the planned day, starting from the department's last count. A count already there, or
+ * removed, is left alone.
+ */
+export async function openDueInventory(now = new Date()): Promise<number> {
+  const today = localDateKey(now);
+  const orgs = await db.collection('organizations').where('type', '==', 'college').get();
+  let opened = 0;
+  for (const org of orgs.docs) {
+    const base = `organizations/${org.id}`;
+    const [intakes, courses, cohorts, countsSnap] = await Promise.all([
+      db.collection(`${base}/intakes`).get(), db.collection(`${base}/courses`).get(),
+      db.collection(`${base}/examCohorts`).get(), db.collection(`${base}/inventoryCounts`).get(),
+    ]);
+    const start = new Map<string, string>();
+    for (const d of intakes.docs) {
+      const i = d.data();
+      const name = String(i.name ?? '').trim();
+      if (!name || i.deletedAt || typeof i.startDate !== 'string') continue;
+      if (!start.has(name) || i.startDate < start.get(name)!) start.set(name, i.startDate);
+    }
+    const graduation = new Map(cohorts.docs.filter((d) => !d.get('deletedAt')).map((d) => [String(d.get('cohort') ?? ''), (d.get('graduationDate') as string | null) ?? null]));
+    const departments = courses.docs.filter((d) => !d.get('deletedAt') && d.get('active') !== false).map((d) => ({ id: d.id, name: String(d.get('name') ?? d.id) }));
+    const counts = countsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as InventoryCount & { deletedAt?: unknown; submittedAt?: FirebaseFirestore.Timestamp | null }) }));
+    const have = new Set(counts.map((c) => c.id));
+    for (const cohort of new Set([...start.keys(), ...graduation.keys()])) {
+      if (!cohort) continue;
+      for (const phase of INVENTORY_PHASES) {
+        const plan = phasePlan(phase, today, start.get(cohort), graduation.get(cohort));
+        if (plan.state !== 'due' || !plan.deadline) continue;
+        for (const d of departments) {
+          const id = inventoryCountId(cohort, d.id, phase);
+          if (have.has(id)) continue;
+          const last = counts.filter((c) => c.courseId === d.id && !c.deletedAt && c.status !== 'open' && c.items?.length)
+            .sort((x, y) => (y.submittedAt?.toMillis?.() ?? 0) - (x.submittedAt?.toMillis?.() ?? 0))[0];
+          const stamp = FieldValue.serverTimestamp();
+          await db.doc(`${base}/inventoryCounts/${id}`).create({
+            orgId: org.id, cohort, courseId: d.id, courseName: d.name, phase, deadline: plan.deadline, items: last ? carryForward(last.items) : [],
+            status: 'open', reopenRequest: null, reopenUntil: null, reopens: [], preparedByName: null, signedName: null,
+            submittedAt: null, verifiedAt: null, verifiedByName: null, verifyNote: null, returnNote: null,
+            deletedAt: null, deletedBy: null, createdAt: stamp, createdBy: 'system', updatedAt: stamp, updatedBy: 'system',
+          }).then(() => { opened++; have.add(id); }, (err) => logger.warn(`Opening inventory ${id} failed`, err));
+        }
+      }
+    }
+  }
+  return opened;
+}
+
 export const inventoryReminders = onSchedule(
   // Cloud Scheduler isn't offered in africa-south1, so this job runs from Europe; 8 a.m. in Nairobi.
   { schedule: 'every day 08:00', timeZone: 'Africa/Nairobi', region: process.env.SCHEDULER_REGION || 'europe-west1', timeoutSeconds: 300, secrets: [PETTY_EMAIL_APP_PASSWORD] },
-  async () => { await remindInventory(); },
+  async () => {
+    const opened = await openDueInventory();
+    if (opened) logger.info(`Opened ${opened} inventory forms`);
+    await remindInventory();
+  },
 );
 
 /**

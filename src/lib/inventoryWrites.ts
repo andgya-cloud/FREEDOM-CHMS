@@ -8,10 +8,11 @@ import type { InventoryCount, InventoryItem, InventoryReopen } from '../../funct
 const ref = (orgId: string, id: string) => doc(db, 'organizations', orgId, 'inventoryCounts', id);
 
 /** Admin opens a count for one department (Andy, 2026-10-29): it starts from the last count's items, if any. */
-export function openInventoryCount(orgId: string, id: string, c: Pick<InventoryCount, 'cohort' | 'courseId' | 'courseName' | 'phase' | 'deadline' | 'items'>) {
+export function openInventoryCount(orgId: string, id: string, c: Pick<InventoryCount, 'cohort' | 'courseId' | 'courseName' | 'phase' | 'deadline' | 'items'>,
+  late?: { deadline: string; reopenUntil: string; reopens: InventoryReopen[] } | null) {
   return trackWrite(setDoc(ref(orgId, id), {
     orgId, ...c, status: 'open', reopenRequest: null, reopenUntil: null, reopens: [], preparedByName: null, signedName: null,
-    submittedAt: null, verifiedAt: null, verifiedByName: null, verifyNote: null, returnNote: null, ...createStamps(),
+    submittedAt: null, verifiedAt: null, verifiedByName: null, verifyNote: null, returnNote: null, ...(late ?? {}), ...createStamps(),
   }));
 }
 

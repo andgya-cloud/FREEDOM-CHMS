@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEditCount, compareCounts, conditionFrom, countdownText, defaultDeadline, endOfDay, inventoryCountId, itemsFromSheet, lateDays, lateNote, needsReminder, normCondition, normItem, sheetFromPdfRows, type InventoryItem,
+  canEditCount, compareCounts, conditionFrom, countdownText, defaultDeadline, endOfDay, inventoryCountId, itemsFromSheet, lateDays, lateNote, needsReminder, nextCohortName, normCondition, phasePlan, normItem, sheetFromPdfRows, type InventoryItem,
 } from './inventory.js';
 
 const item = (name: string, over: Partial<InventoryItem> = {}): InventoryItem => ({ id: name, name, category: '', quantity: 1, unit: 'pcs', condition: 'working', location: '', tag: '', remarks: '', ...over });
@@ -81,5 +81,13 @@ describe('inventory', () => {
     const r = itemsFromSheet(grid, () => `p${++k}`)!;
     expect(r.items.map((i) => [i.name, i.quantity, i.condition, i.location])).toEqual([
       ['HP EliteDesk System Unit', 2, 'notworking', 'Comp Lab'], ['Mouse', 10, 'working', ''], ['Keyboard', 1, 'missing', '']]);
+  });
+  it('plans each cohort\'s two counts (Andy, 2026-12-16, 2A 4A)', () => {
+    expect(phasePlan('start', '2027-01-04', '2027-01-05', null)).toEqual({ state: 'waiting', opensOn: '2027-01-05', deadline: '2027-01-19' });
+    expect(phasePlan('start', '2027-01-19', '2027-01-05', null).state).toBe('due');
+    expect(phasePlan('start', '2027-01-20', '2027-01-05', null).state).toBe('missed');
+    expect(phasePlan('end', '2027-01-20', '2027-01-05', null).state).toBe('nodate');
+    expect(phasePlan('end', '2026-11-20', null, '2026-12-11')).toEqual({ state: 'due', opensOn: '2026-11-20', deadline: '2026-12-04' });
+    expect(nextCohortName(['Cohort 1', 'cohort 4', 'Cohort 2'])).toBe('Cohort 5');
   });
 });

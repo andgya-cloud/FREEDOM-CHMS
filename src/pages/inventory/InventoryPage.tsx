@@ -3,6 +3,7 @@ import { Greeting } from '../../components/Greeting';
 import { CleanupButton } from '../../components/CleanupDialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useOrg } from '../../state/OrgContext';
+import { useAuth } from '../../state/AuthContext';
 import { useToast } from '../../state/ToastContext';
 import { useSchool } from '../../state/useSchool';
 import { useExamCohorts } from '../../state/useExams';
@@ -17,11 +18,13 @@ import { downloadFile, shareOrDownload } from '../../lib/givingPdf';
 import { readSpreadsheetSheets } from '../../lib/statementFile';
 import { pdfRows } from '../../lib/bankStatementFile';
 import { friendlyError } from '../../lib/errors';
+import { saveIntake } from '../../lib/schoolWrites';
+import { saveExamCohort } from '../../lib/examWrites';
 import { formatDateKey, localDateKey } from '../../../functions/src/shared/datetime';
 import {
   CATEGORIES, CONDITIONS, CONDITION_LABELS, INVENTORY_PHASES, INVENTORY_TEMPLATE_HEAD, MAX_ITEMS, UNITS, canEditCount, carryForward, compareCounts,
   conditionCounts, countdownText, daysLeft, defaultDeadline, departmentOf, inventoryCountId, itemsFromSheet, lateNote, LOCATIONS, normItems, OTHERS, phaseTitle,
-  sheetFromPdfRows,
+  END_OPENS_BEFORE, nextCohortName, phasePlan, sheetFromPdfRows, type PhasePlan,
   type InventoryCondition, type InventoryItem, type InventoryPhase,
 } from '../../../functions/src/shared/inventory';
 
@@ -63,34 +66,34 @@ export function InventoryPage() {
 
 function ManagerHome({ orgId, counts, loading }: { orgId: string; counts: InventoryCountRow[]; loading: boolean }) {
   const toast = useToast();
+  const { can } = useAuth();
   const school = useSchool(orgId);
   const examCohorts = useExamCohorts(orgId);
   const now = today();
   const departments = school.courses.filter((c) => c.active !== false).sort((x, y) => x.name.localeCompare(y.name));
+  // Every cohort, graduated ones too, newest first (Andy, 2026-12-16, 4A and 5A).
   const cohorts = useMemo(() => {
     const start = new Map<string, string>();
     for (const i of school.intakes) { const n = i.name.trim(); if (n && (!start.has(n) || i.startDate < start.get(n)!)) start.set(n, i.startDate); }
     for (const c of counts) if (!start.has(c.cohort)) start.set(c.cohort, '');
     for (const n of Object.keys(examCohorts.byName)) if (n.trim() && !start.has(n)) start.set(n, '');
-    // Graduated cohorts stay on the list for their end-of-cohort count (Andy, 2026-12-16: "Add cohort 2").
     return [...start.entries()].sort((x, y) => (y[1] || y[0]).localeCompare(x[1] || x[0], undefined, { numeric: true }));
   }, [school.intakes, counts, examCohorts.byName]);
   const [cohort, setCohort] = useState('');
+  const [adding, setAdding] = useState(false);
   const chosen = cohort || cohorts[0]?.[0] || '';
-  const startDate = cohorts.find(([n]) => n === chosen)?.[1] || null;
-  const graduation = examCohorts.byName[chosen]?.graduationDate ?? null;
+  const startOf = (n: string) => cohorts.find(([x]) => x === n)?.[1] || null;
   const needs = counts.filter((c) => (c.status === 'open' && c.reopenRequest) || c.status === 'submitted');
+  const canAdd = can('school.manage') || can('settings.manage');
 
   return (
     <div className="page">
       <div className="page-head inv-head">
         <h1>Inventory</h1>
-        {cohorts.length > 0 && (
-          <label className="field inv-cohort"><span className="visually-hidden">Cohort</span>
-            <select value={chosen} onChange={(e) => setCohort(e.target.value)}>{cohorts.map(([n]) => <option key={n} value={n}>{n}{examCohorts.byName[n]?.closed ? ' (graduated)' : ''}</option>)}</select>
-          </label>
-        )}
+        {canAdd && !adding && <button type="button" className="btn" onClick={() => setAdding(true)}>+ New cohort</button>}
       </div>
+      {adding && <NewCohortForm orgId={orgId} departments={departments} names={cohorts.map(([n]) => n)} now={now}
+        onDone={(name) => { setAdding(false); if (name) setCohort(name); }} />}
       {needs.length > 0 && (
         <section className="card inv-needs">
           <h2>Needs you</h2>
@@ -104,23 +107,98 @@ function ManagerHome({ orgId, counts, loading }: { orgId: string; counts: Invent
           </ul>
         </section>
       )}
-      {loading && !counts.length ? <p className="muted">Loading…</p> : !chosen ? <p className="muted">Start a cohort under School first.</p> : INVENTORY_PHASES.map((phase) => (
-        <PhaseCard key={phase} orgId={orgId} cohort={chosen} phase={phase} departments={departments} counts={counts} now={now}
-          suggested={defaultDeadline(phase, now, startDate, graduation)} onError={(err) => toast.show(friendlyError(err))} />
-      ))}
+      {loading && !counts.length ? <p className="muted">Loading…</p> : !cohorts.length ? <p className="muted">No cohorts yet. Press + New cohort to add one.</p> : (
+        <>
+          <section className="card inv-grid-card">
+            <table className="table inv-grid">
+              <thead><tr><th>Cohort</th><th>Start of cohort</th><th>End of cohort</th></tr></thead>
+              <tbody>
+                {cohorts.map(([n, startDate]) => (
+                  <tr key={n} className={n === chosen ? 'inv-row-on' : ''} onClick={() => setCohort(n)}>
+                    <td><button type="button" className="btn-link" onClick={() => setCohort(n)}><strong>{n}</strong></button>{examCohorts.byName[n]?.closed && <div className="muted small">graduated</div>}</td>
+                    {INVENTORY_PHASES.map((phase) => {
+                      const cell = phaseSummary(phase, n, departments, counts, now, startDate || null, examCohorts.byName[n]?.graduationDate ?? null);
+                      return <td key={phase}><span className={`inv-chip inv-${cell.tone}`}>{cell.text}</span>{cell.note && <div className="muted small">{cell.note}</div>}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          {chosen && <h2 className="inv-chosen">{chosen}</h2>}
+          {chosen && INVENTORY_PHASES.map((phase) => (
+            <PhaseCard key={`${chosen}-${phase}`} orgId={orgId} cohort={chosen} phase={phase} departments={departments} counts={counts} now={now}
+              plan={phasePlan(phase, now, startOf(chosen), examCohorts.byName[chosen]?.graduationDate ?? null)}
+              graduation={examCohorts.byName[chosen]} canSetGraduation={can('exams.manage')}
+              suggested={defaultDeadline(phase, now, startOf(chosen), examCohorts.byName[chosen]?.graduationDate ?? null)} onError={(err) => toast.show(friendlyError(err))} />
+          ))}
+        </>
+      )}
     </div>
   );
 }
 
+/** A cohort's start or end count across the departments, in a word or two for the table (Andy, 2026-12-16, 5A). */
+function phaseSummary(phase: InventoryPhase, cohort: string, departments: { id: string }[], counts: InventoryCountRow[], now: string, startDate: string | null, graduation: string | null): { text: string; tone: string; note?: string } {
+  const rows = departments.map((d) => counts.find((c) => c.id === inventoryCountId(cohort, d.id, phase))).filter((c): c is InventoryCountRow => !!c);
+  const plan = phasePlan(phase, now, startDate, graduation);
+  if (!rows.length) {
+    if (plan.state === 'nodate') return phase === 'end' ? { text: 'Set graduation date', tone: 'ask' } : { text: 'No start date', tone: 'ask' };
+    if (plan.state === 'waiting') return { text: `Opens ${formatDateKey(plan.opensOn!)}`, tone: 'wait' };
+    if (plan.state === 'due') return { text: 'Opens at 8 am', tone: 'due' };
+    return { text: 'Not done', tone: 'late' };
+  }
+  const verified = rows.filter((c) => c.status === 'verified').length;
+  const sent = rows.filter((c) => c.status !== 'open').length;
+  const of = `${departments.length}`;
+  if (verified === departments.length) return { text: 'Verified', tone: 'done' };
+  if (sent === departments.length) return { text: 'Submitted', tone: 'ok', note: `${verified} of ${of} verified` };
+  const late = rows.some((c) => c.status === 'open' && !canEditCount(c, now));
+  return { text: late ? 'Overdue' : 'Open', tone: late ? 'late' : 'due', note: `${sent} of ${of} submitted` };
+}
+
+/** "+ New cohort" (Andy, 2026-12-16, 1A): one cohort for every department at once, as Settings makes it one by one. */
+function NewCohortForm({ orgId, departments, names, now, onDone }: { orgId: string; departments: { id: string; name: string }[]; names: string[]; now: string; onDone: (name: string | null) => void }) {
+  const toast = useToast();
+  const [name, setName] = useState(() => nextCohortName(names));
+  const [startDate, setStartDate] = useState(now);
+  function add() {
+    const n = name.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!n) return toast.show('Type the cohort name, such as "Cohort 5".');
+    if (names.some((x) => x.toLowerCase() === n.toLowerCase())) return toast.show(`${n} is already there.`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return toast.show('Pick the start date.');
+    if (!departments.length) return toast.show('Add the departments first, under Settings, then Departments.');
+    for (const d of departments) saveIntake(orgId, null, { courseId: d.id, name: n, startDate, capacity: null, active: true }).catch((err) => toast.show(friendlyError(err)));
+    toast.show(`${n} added for ${departments.length} ${departments.length === 1 ? 'department' : 'departments'}. Its start count opens on ${formatDateKey(startDate)}.`);
+    onDone(n);
+  }
+  return (
+    <section className="card">
+      <h2>New cohort</h2>
+      <p className="small muted">Added for {departments.map((d) => d.name).join(', ')}. Its start count opens by itself on the start date; the end count opens 3 weeks before graduation.</p>
+      <div className="row-actions">
+        <label className="field"><span>Cohort name</span><input value={name} maxLength={60} placeholder="Cohort 5" onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>Start date</span><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></label>
+        <button type="button" className="btn btn-primary align-end" onClick={add}>Add cohort</button>
+        <button type="button" className="btn btn-quiet align-end" onClick={() => onDone(null)}>Cancel</button>
+      </div>
+    </section>
+  );
+}
+
 /** One cohort's start or end count across the departments, or the button that opens it. */
-function PhaseCard({ orgId, cohort, phase, departments, counts, now, suggested, onError }: {
-  orgId: string; cohort: string; phase: InventoryPhase; departments: { id: string; name: string }[]; counts: InventoryCountRow[]; now: string; suggested: string; onError: (err: unknown) => void;
+function PhaseCard({ orgId, cohort, phase, departments, counts, now, plan, graduation, canSetGraduation, suggested, onError }: {
+  orgId: string; cohort: string; phase: InventoryPhase; departments: { id: string; name: string }[]; counts: InventoryCountRow[]; now: string;
+  plan: PhasePlan; graduation: { graduationDate: string | null } | undefined; canSetGraduation: boolean; suggested: string; onError: (err: unknown) => void;
 }) {
   const toast = useToast();
+  const { profile } = useAuth();
   const [deadline, setDeadline] = useState('');
+  const [grad, setGrad] = useState('');
   const rows = departments.map((d) => ({ d, c: counts.find((c) => c.id === inventoryCountId(cohort, d.id, phase)) }));
   const missing = rows.filter((r) => !r.c);
-  const due = deadline || suggested;
+  const late = plan.state === 'missed';
+  const due = deadline || (late ? plusDays(now, 7) : plan.state === 'due' && plan.deadline ? plan.deadline : suggested);
 
   function openAll() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return toast.show('Pick the deadline.');
@@ -128,10 +206,23 @@ function PhaseCard({ orgId, cohort, phase, departments, counts, now, suggested, 
       // Each count starts from the department's last count (Andy, 2026-10-29, 4A).
       const last = counts.filter((c) => c.courseId === d.id && c.status !== 'open' && c.items.length)
         .sort((x, y) => (y.submittedAt?.toMillis?.() ?? 0) - (x.submittedAt?.toMillis?.() ?? 0))[0];
-      openInventoryCount(orgId, inventoryCountId(cohort, d.id, phase), { cohort, courseId: d.id, courseName: d.name, phase, deadline: due, items: last ? carryForward(last.items) : [] }).catch(onError);
+      // Opened after its time (Andy, 2026-12-16, 4A): the planned deadline stays, so the form prints how late it was.
+      const lateOpen = late && plan.deadline ? { deadline: plan.deadline, reopenUntil: due, reopens: [{ reason: 'Opened late by Admin', byName: profile?.displayName ?? 'Admin', grantedByName: profile?.displayName ?? 'Admin', until: due, at: now }] } : null;
+      openInventoryCount(orgId, inventoryCountId(cohort, d.id, phase), { cohort, courseId: d.id, courseName: d.name, phase, deadline: due, items: last ? carryForward(last.items) : [] }, lateOpen).catch(onError);
     }
     toast.show(`${phaseTitle(phase, cohort)} inventory opened for ${missing.length} ${missing.length === 1 ? 'department' : 'departments'}, due ${formatDateKey(due)}.`);
   }
+  function saveGraduation() {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(grad)) return toast.show('Pick the graduation date.');
+    saveExamCohort(orgId, cohort, !!graduation, { graduationDate: grad }).catch(onError);
+    toast.show(`Graduation date set to ${formatDateKey(grad)}. The end count opens on ${formatDateKey(plusDays(grad, -END_OPENS_BEFORE))}.`);
+  }
+
+  const explain = plan.state === 'nodate'
+    ? (phase === 'end' ? 'No graduation date yet. Set it and the end count opens by itself 3 weeks before graduation, due a week before it.' : 'This cohort has no start date.')
+    : plan.state === 'waiting' ? `Opens by itself on ${formatDateKey(plan.opensOn!)}, due ${formatDateKey(plan.deadline!)}. You can also open it now.`
+      : plan.state === 'due' ? `Opens by itself at 8 am, due ${formatDateKey(plan.deadline!)}. Or open it now.`
+        : `Not done: it was due ${formatDateKey(plan.deadline!)}. You can still open it; the form will print how late it was.`;
 
   return (
     <section className="card inv-phase">
@@ -146,12 +237,18 @@ function PhaseCard({ orgId, cohort, phase, departments, counts, now, suggested, 
           ); })}
         </ul>
       )}
+      {phase === 'end' && plan.state === 'nodate' && canSetGraduation && (
+        <div className="row-actions">
+          <label className="field"><span>Graduation date</span><input type="date" value={grad} onChange={(e) => setGrad(e.target.value)} /></label>
+          <button type="button" className="btn btn-primary align-end" onClick={saveGraduation}>Save</button>
+        </div>
+      )}
       {missing.length > 0 && (
         <div className="inv-open">
-          <p className="small muted">{rows.some((r) => r.c) ? `Not opened yet for ${missing.map((r) => r.d.name).join(', ')}.` : `Open the ${phase === 'start' ? 'start-of-cohort' : 'end-of-cohort'} count for every department. Each one starts from the department's last count.`}</p>
+          <p className="small muted">{rows.some((r) => r.c) ? `Not opened yet for ${missing.map((r) => r.d.name).join(', ')}. ` : ''}{explain}</p>
           <div className="row-actions">
-            <label className="field"><span>Deadline</span><input type="date" value={due} min={now} onChange={(e) => setDeadline(e.target.value)} /></label>
-            <button type="button" className="btn btn-primary align-end" onClick={openAll}>Open for {missing.length === departments.length ? 'all ' : ''}{missing.length} {missing.length === 1 ? 'department' : 'departments'}</button>
+            <label className="field"><span>{late ? 'Give them until' : 'Deadline'}</span><input type="date" value={due} min={now} onChange={(e) => setDeadline(e.target.value)} /></label>
+            <button type="button" className="btn btn-primary align-end" onClick={openAll}>{late ? 'Open late' : 'Open now'} for {missing.length === departments.length ? 'all ' : ''}{missing.length} {missing.length === 1 ? 'department' : 'departments'}</button>
           </div>
         </div>
       )}

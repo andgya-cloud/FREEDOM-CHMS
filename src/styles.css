@@ -1564,6 +1564,12 @@ details.card.fold-card { padding-top: 14px; padding-bottom: 14px; }
 .inv-due { background: rgb(212 160 23 / .18); color: var(--gold-ink); }
 .inv-late, .inv-ask { background: rgb(180 35 24 / .12); color: var(--red); }
 .inv-done { background: var(--navy); color: #fff; }
+.inv-wait { background: var(--surface-2); color: var(--muted); }
+.inv-grid-card { overflow-x: auto; }
+.inv-grid tbody tr { cursor: pointer; }
+.inv-grid tbody tr.inv-row-on { background: rgb(212 160 23 / .10); }
+.inv-grid td .muted { margin-top: 2px; }
+.inv-chosen { margin: 18px 0 8px; }
 .inv-list .link-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .inv-needs { border-left: 4px solid var(--red); }
 .inv-phase h2 { margin-top: 0; }
