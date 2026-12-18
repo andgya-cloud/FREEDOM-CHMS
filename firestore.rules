@@ -1900,6 +1900,11 @@ service cloud.firestore {
           && request.resource.data.parts is int && request.resource.data.parts >= 1 && request.resource.data.parts <= 16;
         allow update, delete: if false;
       }
+      // Each approved voucher sent by email or WhatsApp, with a copy of the PDF (Andy, 2026-12-18): written by the server only.
+      match /pettyVoucherSends/{sendId} {
+        allow read: if pcSeesRequest(resource.data.reqId);
+        allow write: if false;
+      }
       match /pettyReceiptParts/{partId} {
         allow read: if pcSeesRequest(resource.data.reqId);
         allow create: if request.resource.data.keys().hasOnly(['orgId', 'reqId', 'receiptId', 'index', 'data', 'createdAt', 'createdBy'])

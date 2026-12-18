@@ -64,6 +64,18 @@ export async function sendPettyEmail(orgId: string, reqId: string): Promise<{ se
 }
 
 /** The stakeholders' names and WhatsApp numbers, for sending a requisition to each one. */
+/** The approved voucher, made and recorded on the server, for sharing on WhatsApp (Andy, 2026-12-18). */
+export async function pettyVoucherForWhatsapp(orgId: string, reqId: string, to?: string): Promise<File> {
+  const res = await httpsCallable<object, { name: string; data: string }>(functions, 'pettyVoucherForWhatsapp', { timeout: 60_000 })({ orgId, reqId, to });
+  return pdfFileFromBase64(res.data.data, res.data.name);
+}
+export function pdfFileFromBase64(data: string, name: string): File {
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type: 'application/pdf' });
+}
+
 export async function listPettyContacts(orgId: string): Promise<{ name: string; phone: string }[]> {
   const res = await httpsCallable<{ orgId: string }, { contacts: { name: string; phone: string }[] }>(functions, 'listPettyContacts')({ orgId });
   return res.data.contacts;

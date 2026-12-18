@@ -7,6 +7,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { jsPDF } from 'jspdf';
 import nodemailer from 'nodemailer';
+import QRCode from 'qrcode';
 import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProfile } from './common.js';
 import { canSign, requireMember } from './pettyPins.js';
 import { contactsFor, personKey as plainName, withContacts } from './pettyContacts.js';
@@ -108,7 +109,8 @@ export async function voucherPdf(org: OrgInfo, r: FirebaseFirestore.DocumentData
     number: r.number ?? null, requesterName: r.requesterName, category: r.category, categoryNote: r.categoryNote ?? null, items: r.items ?? [],
     totalCents: r.totalCents, status: r.status, statusLabel: PETTY_CASH_STATUS_LABELS[r.status as keyof typeof PETTY_CASH_STATUS_LABELS] ?? r.status,
     date: whenIn(org, r.createdAt), payee: r.payee ?? null, mpesaCode: r.mpesaCode ?? null, refNo: r.refNo ?? null,
-  }, signOffs, (await db.collection(`organizations/${org.id}/pettyReceipts`).where('reqId', '==', r.id ?? '').get()).docs.filter((d) => !d.get('deletedAt')).length, whenIn(org, null));
+  }, signOffs, (await db.collection(`organizations/${org.id}/pettyReceipts`).where('reqId', '==', r.id ?? '').get()).docs.filter((d) => !d.get('deletedAt')).length, whenIn(org, null),
+  r.id ? await QRCode.toDataURL(`${appUrl()}${pettyCashBase(org.type)}/${r.id}`, { margin: 0, width: 260, errorCorrectionLevel: 'M' }) : null);
   stampPoweredBy(pdf);
   return { name: `${r.number ?? 'Requisition'}-approved.pdf`, data: Buffer.from(pdf.output('arraybuffer')) };
 }
@@ -303,8 +305,45 @@ export const sendPettyEmail = onCall({ invoker: 'public', secrets: [PETTY_EMAIL_
   const { sent, problem, names } = await emailNotice(org, kind, req, link, signers, people, pdf);
   if (!sent) throw new HttpsError('unavailable', `The emails could not be sent. ${problem || (people.length ? 'Please try again.' : 'Nobody has an email address to send to.')}`);
   await ref.update({ [`notice.${kind}EmailAt`]: FieldValue.serverTimestamp(), [`notice.${kind}Emailed`]: sent, [`notice.${kind}EmailBy`]: caller.profile.displayName || caller.profile.email });
+  if (pdf) await keepVoucherSend(orgId, reqId, r, 'email', names, caller.profile.displayName || caller.profile.email, pdf);
   await writeAudit({ actorUid: caller.uid, actorEmail: caller.email, action: `petty_email_${kind}`, path: ref.path, collection: 'pettyCash', docId: reqId, orgId, note: `${sent} sent` });
   return { sent, of: people.length, names };
+});
+
+/**
+ * The record of each approved voucher sent (Andy, 2026-12-18, 4A): how it went (email or WhatsApp), to whom,
+ * when and by whom, with a copy of the exact PDF, so it can be downloaded again. Written only here.
+ */
+async function keepVoucherSend(orgId: string, reqId: string, r: FirebaseFirestore.DocumentData, channel: 'email' | 'whatsapp', to: string[], by: string, pdf: { name: string; data: Buffer }) {
+  const data = pdf.data.toString('base64');
+  await db.collection(`organizations/${orgId}/pettyVoucherSends`).add({
+    orgId, reqId, number: r.number ?? null, channel, to: to.slice(0, 40), byName: by, sentAt: FieldValue.serverTimestamp(),
+    fileName: pdf.name, pdf: data.length < 900_000 ? data : null,
+  });
+}
+
+/**
+ * "Send WhatsApp" for an approved voucher: makes the same voucher the email carries, keeps the record, and
+ * returns the PDF for the phone to share (Andy, 2026-12-18, 3A 4A).
+ */
+export const pettyVoucherForWhatsapp = onCall({ invoker: 'public' }, async (request) => {
+  const caller = await requireCaller(request);
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const orgId = requireString(data.orgId, 'the organization', { max: 80 });
+  const reqId = requireString(data.reqId, 'the requisition', { max: 80 });
+  const to = typeof data.to === 'string' && data.to.trim() ? data.to.trim().slice(0, 120) : 'A WhatsApp chat or group';
+  requireMember(caller.profile, orgId);
+  const ref = db.doc(`organizations/${orgId}/pettyCash/${reqId}`);
+  const r = (await ref.get()).data();
+  if (!r || r.deletedAt) throw new HttpsError('not-found', 'This requisition is no longer there.');
+  if (r.status !== 'approved' || !r.signatures) throw new HttpsError('failed-precondition', 'Only an approved requisition has a payment voucher.');
+  if (r.requesterId !== caller.uid && !canSign(caller.profile, orgId, 'request') && !(caller.profile.permissions ?? []).includes('users.manage')) {
+    throw new HttpsError('permission-denied', 'Only the signers and the requester send the voucher.');
+  }
+  const org = await orgInfo(orgId);
+  const pdf = await voucherPdf(org, { ...r, id: reqId });
+  await keepVoucherSend(orgId, reqId, r, 'whatsapp', [to], caller.profile.displayName || caller.profile.email, pdf);
+  return { name: pdf.name, data: pdf.data.toString('base64') };
 });
 
 /** Names and WhatsApp numbers of this organization's stakeholders, for "Send WhatsApp" (Andy, 2026-10-24). */

@@ -15,7 +15,8 @@ import { millis, usePettyCash, usePettyCashAccess, usePettyMonths, useReceipts, 
 import { addReceipt, savePayment, receiptData, rejectRequisition, submitRequisition } from '../../lib/pettyCashWrites';
 import { requisitionPdf } from '../../lib/pettyPdf';
 import { takePettyPrefill } from '../../lib/pettyPrefill';
-import { listPettyContacts, listPettySigners, pettyAvailable, raisePettyRequest, sendPettyEmail, signWithPin, type PettySigner } from '../../lib/pettyPin';
+import { listPettyContacts, listPettySigners, pettyAvailable, pettyVoucherForWhatsapp, raisePettyRequest, sendPettyEmail, signWithPin, type PettySigner } from '../../lib/pettyPin';
+import { VoucherSends } from './VoucherSends';
 import { PettySignBox } from './PettySignBox';
 import { canKeepAccounts } from '../../../functions/src/shared/permissions';
 
@@ -486,7 +487,7 @@ function Requisition({ org }: { org: Organization }) {
     number: r.number, requesterName: r.requesterName, category: r.category, categoryNote: r.categoryNote, items: r.items,
     totalCents: r.totalCents, status: r.status, statusLabel: PETTY_CASH_STATUS_LABELS[r.status], date: when(r.createdAt),
     payee: r.payee ?? null, mpesaCode: r.mpesaCode ?? null, refNo: r.refNo ?? null,
-  }, signOffs, receipts.length);
+  }, signOffs, receipts.length, `${window.location.origin}${window.location.pathname}`);
   async function pdf() {
     try {
       downloadFile(await makePdf());
@@ -516,12 +517,14 @@ function Requisition({ org }: { org: Organization }) {
     setWaOpen((o) => !o);
     if (!waPeople) listPettyContacts(org.id).then(setWaPeople).catch((err) => { setWaPeople([]); toast.show(friendlyError(err)); });
   }
-  async function whatsappTo(phone: string) {
+  // The approved voucher for WhatsApp is made and recorded on the server (Andy, 2026-12-18, 4A); offline, this device makes it.
+  const voucherFor = (to?: string) => pettyVoucherForWhatsapp(org.id, r!.id, to).catch(() => makePdf());
+  async function whatsappTo(phone: string, name: string) {
     const link = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(waText(org, r!, sigs.map(([, s]) => `${s.name} (${s.role})`)))}`;
     if (r!.status !== 'approved') { window.open(link, '_blank', 'noopener'); return; }
     const w = window.open('about:blank', '_blank');
     try {
-      downloadFile(await makePdf());
+      downloadFile(await voucherFor(name));
       if (w) w.location.href = link; else window.location.href = link;
       toast.show('The signed voucher PDF was saved to this device. Attach it in WhatsApp.');
     } catch (err) {
@@ -534,7 +537,7 @@ function Requisition({ org }: { org: Organization }) {
     if (r!.status !== 'approved') { window.open(waLink(text), '_blank', 'noopener'); return; }
     if (canSharePdf()) {
       try {
-        await navigator.share({ files: [await makePdf()], text, title: `${label(r!)} approved` });
+        await navigator.share({ files: [await voucherFor()], text, title: `${label(r!)} approved` });
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') toast.show(friendlyError(err));
       }
@@ -543,7 +546,7 @@ function Requisition({ org }: { org: Organization }) {
     // A computer: open WhatsApp now (before the PDF is made, so the browser allows it), then save the voucher to attach.
     const w = window.open('about:blank', '_blank');
     try {
-      downloadFile(await makePdf());
+      downloadFile(await voucherFor());
       if (w) w.location.href = waLink(text); else window.location.href = waLink(text);
       toast.show('The signed voucher PDF was saved to your Downloads. Attach it in WhatsApp.');
     } catch (err) {
@@ -565,9 +568,9 @@ function Requisition({ org }: { org: Organization }) {
       {locked && <p className="notice">🔒 This requisition is in a closed month, so nothing in it can change. Only the Director can reopen the month.</p>}
       {canSend && (
         <section className="card stack no-print">
-          <h2>{r.status === 'approved' ? 'Send the signed voucher' : 'Ask the signers to approve'}</h2>
+          <h2>{r.status === 'approved' ? 'Send the payment voucher' : 'Ask the signers to approve'}</h2>
           <p className="small muted">{r.status === 'approved'
-            ? `The petty cash voucher with its details and the ${REQUEST_SIGNATURES_NEEDED} signatures, to every signer and ${r.requesterName}.`
+            ? `The payment voucher PDF, in ${org.name}'s colours with its logo and the names of all who approved it, to every signer and ${r.requesterName}. Every send is kept below.`
             : `Tells the signers that any ${REQUEST_SIGNATURES_NEEDED} of them must sign, with a link to this request. ${r.requesterName} cannot sign it.`}</p>
           {!numbered && <p className="small muted">Giving this requisition its number… The buttons work in a moment{navigator.onLine ? '' : ', once this device is online'}.</p>}
           <div className="row-actions">
@@ -579,10 +582,16 @@ function Requisition({ org }: { org: Organization }) {
               <p className="small muted">Tap a name. WhatsApp opens their chat with the message ready{r.status === 'approved' ? ', and the voucher PDF is saved for you to attach' : ''}. Press send there, then come back for the next person.</p>
               <div className="row-actions">
                 {waPeople === null ? <span className="small muted">Loading…</span> : waPeople.map((c) => (
-                  <button key={c.phone} type="button" className="btn btn-whatsapp" onClick={() => void whatsappTo(c.phone)}>{c.name}</button>
+                  <button key={c.phone} type="button" className="btn btn-whatsapp" onClick={() => void whatsappTo(c.phone, c.name)}>{c.name}</button>
                 ))}
                 <button type="button" className="btn btn-quiet" onClick={() => void sendWhatsapp()}>A group or someone else</button>
               </div>
+            </div>
+          )}
+          {r.status === 'approved' && (
+            <div className="stack">
+              <h3 className="small">Sent</h3>
+              <VoucherSends orgId={org.id} reqId={r.id} />
             </div>
           )}
       <section className="card stack">

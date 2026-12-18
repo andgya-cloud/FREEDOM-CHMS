@@ -31,10 +31,14 @@ export type { PdfSignOff };
 const madeAt = () => new Date().toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** The requisition (or, once approved, the payment voucher) as a PDF, made on this device. */
-export async function requisitionPdf(org: Organization, r: VoucherRequisition, signOffs: PdfSignOff[], receiptCount: number): Promise<File> {
+export async function requisitionPdf(org: Organization, r: VoucherRequisition, signOffs: PdfSignOff[], receiptCount: number, checkLink?: string): Promise<File> {
   const pdf = await newPdf('a4');
   const lh = letterheadFor(org);
-  drawRequisition(pdf, lh, await logoImage(lh.crest), org.currency || 'KES', r, signOffs, receiptCount, madeAt());
+  // An approved voucher carries a QR code that opens the request in the app (Andy, 2026-12-18, 5A).
+  const qr = checkLink && r.status === 'approved'
+    ? await import('qrcode').then(({ default: QRCode }) => QRCode.toDataURL(checkLink, { margin: 0, width: 260, errorCorrectionLevel: 'M' })).catch(() => null)
+    : null;
+  drawRequisition(pdf, lh, await logoImage(lh.crest), org.currency || 'KES', r, signOffs, receiptCount, madeAt(), qr);
   stampPoweredBy(pdf);
   return new File([pdf.output('blob')], `${r.number ?? 'Requisition'}${r.status === 'approved' ? '-approved' : ''}.pdf`, { type: 'application/pdf' });
 }

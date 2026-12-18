@@ -25,7 +25,7 @@ export interface Letterhead { name: string; lines: string[]; email: string | nul
 /** ADIA's details (Andy, 2026-10-23). */
 export const ADIA_LETTERHEAD: Letterhead = {
   name: 'ADIA Training Centre',
-  lines: ['P.O. Box 228770-00100 Nairobi', 'Tel 010086218 · adiatrainingc@gmail.com'],
+  lines: ['P.O. Box 22870-00100 Nairobi', 'Tel +254 105 086 218 · adiatrainingc@gmail.com'],
   email: 'adiatrainingc@gmail.com',
   crest: 'adia-crest.png',
   band: NAVY,
@@ -119,11 +119,12 @@ export interface VoucherRequisition {
  * marked as signed electronically with the signer's title, date and time.
  */
 export function drawRequisition(pdf: JsPdf, lh: Letterhead, crest: string | null, currency: string, r: VoucherRequisition,
-  signOffs: PdfSignOff[], receiptCount: number, madeAt: string) {
+  signOffs: PdfSignOff[], receiptCount: number, madeAt: string, qr: string | null = null) {
   const w = pdf.internal.pageSize.getWidth();
   const m = (c: number) => formatMoney(c, currency);
   const approved = r.status === 'approved';
-  let y = drawLetterhead(pdf, lh, crest, approved ? 'Approved petty cash voucher' : 'Petty cash requisition', `${r.number ?? 'Number to follow'} · ${r.date}`);
+  // Once approved it is the Payment Voucher (Andy, 2026-12-18, 5A), naming everyone who approved it.
+  let y = drawLetterhead(pdf, lh, crest, approved ? 'Payment voucher' : 'Petty cash requisition', `${r.number ?? 'Number to follow'} · ${r.date}`);
   // Status stamp.
   const stamp = approved ? 'APPROVED' : r.status === 'rejected' ? 'REJECTED' : 'PENDING';
   pdf.setDrawColor(...(approved ? GREEN : r.status === 'rejected' ? RED : GOLD));
@@ -137,8 +138,14 @@ export function drawRequisition(pdf: JsPdf, lh: Letterhead, crest: string | null
   // Who and what.
   const rows: [string, string][] = [['Requested by', r.requesterName], ['Category', categoryLabel(r)], ['Status', r.statusLabel]];
   if (r.payee || r.mpesaCode || r.refNo) rows.push(['Paid to', [r.payee, r.mpesaCode ? `M-Pesa ${r.mpesaCode}` : '', r.refNo ? `Family Bank ref. ${r.refNo}` : ''].filter(Boolean).join(' · ')]);
+  rows.push(['Amount', m(r.totalCents)]);
+  const approvers = signOffs.filter((s) => s.name).map((s) => s.name!);
+  if (approved && approvers.length) rows.push(['Approved by', approvers.length > 1 ? `${approvers.slice(0, -1).join(', ')} and ${approvers[approvers.length - 1]}` : approvers[0]!]);
+  const boxH = rows.length * 8 + 6;
   pdf.setFillColor(...GOLD_SOFT);
-  pdf.roundedRect(14, y, w - 76, rows.length * 8 + 6, 2, 2, 'F');
+  pdf.roundedRect(14, y, w - 76, boxH, 2, 2, 'F');
+  pdf.setFillColor(...lh.accent);
+  pdf.rect(14, y, 1.4, boxH, 'F');
   pdf.setFontSize(9);
   rows.forEach(([k, v], i) => {
     pdf.setFont('helvetica', 'normal');
@@ -148,7 +155,17 @@ export function drawRequisition(pdf: JsPdf, lh: Letterhead, crest: string | null
     pdf.setTextColor(...INK);
     pdf.text(pdf.splitTextToSize(v, w - 130)[0] as string, 52, y + 8 + i * 8);
   });
-  y += rows.length * 8 + 16;
+  // A QR code that opens this request in the app, to check the voucher is genuine (5A).
+  let qrBottom = y + 12;
+  if (qr) {
+    pdf.addImage(qr, 'PNG', w - 49, y + 16, 28, 28);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(6.5);
+    pdf.setTextColor(...GREY);
+    pdf.text('Scan to check in Insight-IQ', w - 35, y + 48, { align: 'center' });
+    qrBottom = y + 50;
+  }
+  y = Math.max(y + boxH, qrBottom) + 10;
 
   // Items table.
   const cols = [14, 24, w - 92, w - 66, w - 14];

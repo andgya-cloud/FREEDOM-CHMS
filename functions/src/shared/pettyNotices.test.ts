@@ -12,7 +12,7 @@ describe('petty cash notices', () => {
     expect(noticeSubject(base)).toMatch(/^Approval needed: petty cash requisition ADIA-00012 \(KES 4,500/);
     expect(noticeText(base)).toContain('Any 3 stakeholders must approve it');
     expect(noticeText(base)).toContain('Dear Elias,');
-    expect(noticeText(base)).toContain('P.O. Box 228770-00100 Nairobi');
+    expect(noticeText(base)).toContain('P.O. Box 22870-00100 Nairobi');
   });
   it('escapes what people typed in the HTML email', () => {
     const html = noticeHtml(base);
