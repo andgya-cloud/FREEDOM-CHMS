@@ -611,7 +611,7 @@ function Requisition({ org }: { org: Organization }) {
       </section>
       <section className="card stack">
         <h2>{r.signatures ? 'Authorization' : 'Approval history'}</h2>
-        {r.signatures && <p className="small muted">Any {REQUEST_SIGNATURES_NEEDED} to approve. A signer cannot approve twice, and the requester cannot approve their own request. Each signs from their own account or with their name and PIN.</p>}
+        {r.signatures && <p className="small muted">Any {REQUEST_SIGNATURES_NEEDED} to approve. A signer cannot approve twice, and the requester cannot approve their own request. Each signs with one tap from their own signed-in account, or on another device with their name and PIN.</p>}
         {r.notice && <p className="small muted petty-notice-line">{noticeLine(r.notice)}</p>}
         {needsAccountant && <p className="notice">Waiting for the accountant's signature. It is the last one needed.</p>}
         {overDirectorLimit(r) && r.status === 'submitted' && <p className="notice">{needsDirector ? "Waiting for the Director's signature. " : ''}This request is over {money(org, DIRECTOR_LIMIT_CENTS)}, so the Director must be one of the {REQUEST_SIGNATURES_NEEDED} signatures.</p>}
@@ -637,7 +637,7 @@ function Requisition({ org }: { org: Organization }) {
           ) : (
             <>
               {cashNote}
-              <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : needsDirector ? ', the Director' : ''}. Choose your name and type your own signing PIN.`} orgId={org.id} directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
+              <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : needsDirector ? ', the Director' : ''}. Choose your name and type your own signing PIN.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
                 sign={async (uid, pin) => `Signed by ${await signWithPin(org.id, 'request', r.id, uid, pin)}.`} />
               <div className="row-actions">
                 <button type="button" className="btn btn-quiet danger-text" onClick={() => setRejecting(true)}>Reject</button>
@@ -650,7 +650,7 @@ function Requisition({ org }: { org: Organization }) {
         <section className="card stack no-print">
           <h2>Another signer signs on this device</h2>
           {cashNote}
-          <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : ''}. The signatory picks their name and types their own PIN. You stay signed in.`} orgId={org.id} directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
+          <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : ''}. The signatory picks their name and types their own PIN. You stay signed in.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
             sign={async (uid, pin) => `Signed by ${await signWithPin(org.id, 'request', r.id, uid, pin)}.`} />
         </section>
       )}

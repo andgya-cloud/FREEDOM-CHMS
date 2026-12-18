@@ -12,7 +12,7 @@ import { canKeepAccounts, isDirectorProfile } from '../../../functions/src/share
  * (Andy, 2026-10-23). The server checks the PIN and writes the signature as them, so the person signed
  * in here stays signed in. Someone without a PIN, or who forgot it, sets one with their password once.
  */
-export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly = false, directorMode = false, directorOnly = false, ready = true, exclude, sign, confirmLabel = '✓ Confirm' }: {
+export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly = false, directorMode = false, selfOneTap = false, directorOnly = false, ready = true, exclude, sign, confirmLabel = '✓ Confirm' }: {
   label: string; orgId: string; fundOnly?: boolean; exclude: string[]; confirmLabel?: string;
   /** Only the Director may give this signature (a request over the spending limit). */
   directorOnly?: boolean;
@@ -20,6 +20,8 @@ export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly 
   topUpOnly?: boolean; ready?: boolean;
   /** The Director signs only from his own account, with no PIN or password (Andy, 2026-10-24). */
   directorMode?: boolean;
+  /** Anyone signed in signs as themselves with one tap and a "Sure?" box (petty cash requests, Andy 2026-12-18). */
+  selfOneTap?: boolean;
   /** Signs as the chosen stakeholder with their PIN; returns the name to show. */
   sign: (signerUid: string, pin: string) => Promise<string>;
 }) {
@@ -44,19 +46,24 @@ export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly 
   const lockedOut = (s: PettySigner) => directorMode && director(s) && s.uid !== user?.uid;
   const iAmDirector = directorMode && choices.some((s) => director(s) && s.uid === user?.uid);
   // The Director signed in here is chosen for him, and signs with one tap.
-  const chosen = choices.find((s) => s.uid === (uid || (iAmDirector || !keeper || isDirectorProfile(profile) ? user?.uid : '')) && !lockedOut(s));
+  const chosen = choices.find((s) => s.uid === (uid || (iAmDirector || !keeper || isDirectorProfile(profile) || selfOneTap ? user?.uid : '')) && !lockedOut(s));
   // Andy signs as himself with no PIN or password anywhere (2026-11-06); his account makes the proof.
   const andySelf = !!chosen && isDirectorProfile(profile) && chosen.uid === user?.uid;
-  const noSecret = andySelf || (!!chosen && iAmDirector && chosen.uid === user?.uid);
+  const mine = !!chosen && chosen.uid === user?.uid;
+  const oneTap = selfOneTap && mine;
+  const noSecret = andySelf || oneTap || (mine && iAmDirector);
   function done(name: string) {
     setUid(''); setPin('');
     toast.show(name);
   }
   async function go() {
     if (!chosen || !ready) return;
+    if (oneTap && !window.confirm(`Approve this as ${chosen.name}?`)) return;
     setBusy(true);
     try {
-      if (noSecret) {
+      if (oneTap) {
+        done(await sign(chosen.uid, ''));
+      } else if (noSecret) {
         done(await sign(chosen.uid, iAmDirector ? '' : await myOwnProof()));
       } else {
         // Four to six digits is a PIN; anything else is their Insight-IQ password.
@@ -94,7 +101,7 @@ export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly 
   }
   return (
     <div className="petty-signer-form">
-      <p className="small muted">{keeper ? title : 'Sign as yourself: type your own password or PIN.'}</p>
+      <p className="small muted">{oneTap && !keeper ? 'You are signed in, so one tap approves it as you.' : keeper ? title : 'Sign as yourself: type your own password or PIN.'}</p>
       {loadError && <p className="small danger-text">{loadError} <button type="button" className="btn btn-quiet" onClick={() => setReload((n) => n + 1)}>Try again</button></p>}
       <div className="petty-signer-row">
         {!keeper ? (
@@ -115,9 +122,9 @@ export function PettySignBox({ label: title, orgId, fundOnly = false, topUpOnly 
               onKeyDown={(e) => { if (e.key === 'Enter' && pin.length >= 4 && ready) void go(); }} placeholder={chosen ? 'Type your PIN or password' : 'Choose your name first'} disabled={busy || !chosen} />
           </label>
         )}
-        {<button type="button" className="btn btn-primary" disabled={!chosen || (!noSecret && pin.length < 4) || busy || !ready} onClick={() => void go()}>{busy ? 'Checking…' : confirmLabel}</button>}
+        {<button type="button" className="btn btn-primary" disabled={!chosen || (!noSecret && pin.length < 4) || busy || !ready} onClick={() => void go()}>{busy ? 'Checking…' : oneTap ? '✓ Approve' : confirmLabel}</button>}
       </div>
-      {noSecret && <p className="small muted">Signed in as {chosen!.name}: no password needed.</p>}
+      {noSecret && <p className="small muted">Signed in as {chosen!.name}: no password needed.{oneTap && keeper ? ' To sign for someone else, choose their name: they type their own PIN.' : ''}</p>}
       {chosen && !noSecret && (
         <Link className="btn btn-quiet petty-pin-link" to="/settings/signing-pin">{chosen.hasPin ? 'Forgot your PIN? Set a new one' : 'Set a PIN for next time'}</Link>
       )}

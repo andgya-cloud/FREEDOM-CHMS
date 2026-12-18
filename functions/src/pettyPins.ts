@@ -233,7 +233,10 @@ export const signWithPin = onCall(PASSWORDS, async (request) => {
   const signer = (await db.doc(`users/${signerUid}`).get()).data() as UserProfile | undefined;
   if (!canSign(signer, orgId, kind)) throw new HttpsError('permission-denied', 'That person cannot sign this.');
   const proxy = await requireSelfOrKeeper(caller, signerUid, orgId);
-  if (!(kind === 'fund' && directorSelf(caller.uid, signerUid, signer))) await verifyPin(signerUid, pin);
+  // A signer approving a request from their own signed-in account needs no password or PIN (Andy, 2026-12-18, 1A):
+  // having signed in with their password is the proof. Signing in another person's name still needs that person's PIN (2A).
+  const selfRequest = kind === 'request' && caller.uid === signerUid;
+  if (!selfRequest && !(kind === 'fund' && directorSelf(caller.uid, signerUid, signer))) await verifyPin(signerUid, pin);
   const name = signer!.displayName || signer!.email;
   const ref = db.doc(`organizations/${orgId}/${kind === 'fund' ? 'pettyFunds' : 'pettyCash'}/${docId}`);
   await db.runTransaction(async (tx) => {
