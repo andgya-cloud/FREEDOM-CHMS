@@ -9,7 +9,6 @@ import { ACCOUNTANT_TITLE } from './shared/permissions.js';
 import { contactEmail, isDirector, personKey } from './pettyContacts.js';
 import { requireMonthOpen } from './pettyMonths.js';
 import { formatMoney } from './shared/giving.js';
-import { bankMoney, type BankStatement } from './shared/finance.js';
 
 /**
  * Petty cash signing PINs (Andy, 2026-10-23): a stakeholder picks their name on the shared device and
@@ -273,25 +272,8 @@ export const signWithPin = onCall(PASSWORDS, async (request) => {
     }
     const approved = Object.keys(sigs).length + 1 >= REQUEST_SIGNATURES_NEEDED && (!overDirectorLimit(big) || director || directorSigned(sigs));
     await requireMonthOpen(tx, orgId, r.month);
-    // Petty cash is paid from the bank (Andy, 2026-11-09, 1A 4A): approval may not go above the bank balance on
-    // the latest uploaded statement, less the requisitions approved since that statement's last day.
-    if (approved) {
-      const [sts, spent] = await Promise.all([
-        tx.get(db.collection(`organizations/${orgId}/bankStatements`)),
-        tx.get(db.collection(`organizations/${orgId}/pettyCash`).where('status', '==', 'approved')),
-      ]);
-      const live = <T>(q: FirebaseFirestore.QuerySnapshot) => q.docs.map((d) => d.data()).filter((d) => !d.deletedAt) as T[];
-      const ms = (t: unknown) => (t && typeof (t as { toMillis?: unknown }).toMillis === 'function' ? (t as { toMillis: () => number }).toMillis() : Date.now());
-      const eatDay = (t: unknown) => new Date(ms(t) + 3 * 3_600_000).toISOString().slice(0, 10);
-      const paid = live<{ pastRecord?: boolean; totalCents: number; approved?: { at?: unknown }; createdAt?: unknown }>(spent)
-        .filter((x) => !x.pastRecord).map((x) => ({ day: eatDay(x.approved?.at ?? x.createdAt), cents: x.totalCents }));
-      const { typedBalances } = await import('./pettyBankTyped.js');
-      const m = bankMoney(live<BankStatement>(sts), paid, eatDay(null), await typedBalances(orgId));
-      if (!m.asOf) throw new HttpsError('failed-precondition', 'Upload the bank statement or type the bank balance first (Petty cash › Money in the bank), so the app knows the money in the bank.');
-      if (m.availableCents - (r.totalCents as number) < 0) {
-        throw new HttpsError('failed-precondition', `Not enough money in the bank: ${formatMoney(Math.max(0, m.availableCents), 'KES')} available (bank balance on ${m.asOf.split('-').reverse().join('/')}), and this request is ${formatMoney(r.totalCents as number, 'KES')}. Upload the latest bank statement or type today's balance, then sign.`);
-      }
-    }
+    // The bank balance is a warning only, never a block (Andy, 2026-12-18: "Dont add the balance just allow for all
+    // the 3 signatories"); the page still shows how much is in the bank. Before this, approval stopped above it (2026-11-09).
     const mine = { name, role, at: FieldValue.serverTimestamp(), ...proxy, ...(director ? { director: true } : {}) };
     tx.update(ref, {
       ...(old ? { signatures: { ...sigs, [signerUid]: mine }, status: 'submitted' } : { [`signatures.${signerUid}`]: mine }),

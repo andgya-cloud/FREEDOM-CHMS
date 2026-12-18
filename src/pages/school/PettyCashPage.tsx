@@ -471,7 +471,7 @@ function Requisition({ org }: { org: Organization }) {
   // The last signature may not take the cash left below zero (Andy, 2026-10-24).
   // Paid from the bank (Andy, 2026-11-09, 4A): the last signature may not go above the money available.
   const shortOfCash = waitingToSign && bank.ready && sigs.length + 1 >= REQUEST_SIGNATURES_NEEDED && (!bank.asOf || bank.availableCents - r.totalCents < 0);
-  const cashNote = shortOfCash && <p className="petty-warn">{bank.asOf ? `Not enough money in the bank to approve this: ${money(org, Math.max(0, bank.availableCents))} available, and this request is ${money(org, r.totalCents)}. Upload the latest bank statement or type today's balance, then sign.` : 'Upload the bank statement or type the bank balance first (Petty cash › Money in the bank), then sign.'}</p>;
+  const cashNote = shortOfCash && <p className="petty-warn">{bank.asOf ? `Not enough money in the bank to approve this: ${money(org, Math.max(0, bank.availableCents))} available, and this request is ${money(org, r.totalCents)}. You can still sign.` : 'No bank balance in the app yet (Petty cash › Money in the bank). You can still sign.'}</p>;
   const signOffs = r.signatures
     // Requests approved under the rule of two keep their two places; waiting ones show three (Andy, 2026-12-18).
     ? Array.from({ length: r.status === 'submitted' ? Math.max(REQUEST_SIGNATURES_NEEDED, sigs.length) : Math.max(sigs.length, 1) }, (_, n) => {
@@ -646,7 +646,7 @@ function Requisition({ org }: { org: Organization }) {
           ) : (
             <>
               {cashNote}
-              <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : needsDirector ? ', the Director' : ''}. Choose your name and type your own signing PIN.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
+              <PettySignBox label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : needsDirector ? ', the Director' : ''}. Choose your name and type your own signing PIN.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
                 sign={async (uid, pin) => `Signed by ${await signWithPin(org.id, 'request', r.id, uid, pin)}.`} />
               <div className="row-actions">
                 <button type="button" className="btn btn-quiet danger-text" onClick={() => setRejecting(true)}>Reject</button>
@@ -659,7 +659,7 @@ function Requisition({ org }: { org: Organization }) {
         <section className="card stack no-print">
           <h2>Another signer signs on this device</h2>
           {cashNote}
-          <PettySignBox ready={!shortOfCash} label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : ''}. The signatory picks their name and types their own PIN. You stay signed in.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
+          <PettySignBox label={`Signature ${sigs.length + 1} of ${REQUEST_SIGNATURES_NEEDED}${needsAccountant ? ', the accountant' : ''}. The signatory picks their name and types their own PIN. You stay signed in.`} orgId={org.id} selfOneTap directorOnly={needsDirector} exclude={[r.requesterId, ...Object.keys(r.signatures ?? {})]}
             sign={async (uid, pin) => `Signed by ${await signWithPin(org.id, 'request', r.id, uid, pin)}.`} />
         </section>
       )}
