@@ -100,7 +100,7 @@ export interface PettyWaTemplate { kind: PettyNoticeKind; metaName: string; head
 export const PETTY_WA_TEMPLATES: PettyWaTemplate[] = [
   {
     kind: 'ask', metaName: 'petty_cash_approval_request', header: null,
-    body: 'Dear {{1}}, {{2}} has submitted petty cash requisition {{3}} for {{4}} ({{5}}) at {{6}}. Any two stakeholders must approve it. Please review it here: {{7}}',
+    body: 'Dear {{1}}, {{2}} has submitted petty cash requisition {{3}} for {{4}} ({{5}}) at {{6}}. Any three stakeholders must approve it. Please review it here: {{7}}',
     example: ['Elias', 'Daniel Ojwang', 'ADIA-00012', 'KES 4,500', 'Transport', 'ADIA Training Centre', 'https://freedom-chms.web.app/school/petty-cash/abc'],
   },
   {

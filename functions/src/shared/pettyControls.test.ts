@@ -4,8 +4,9 @@ import { cleanMpesaCode, MPESA_CODE, nextStepFor, overDirectorLimit, possibleDup
 const sig = (name: string, director = false) => ({ name, role: 'Stakeholder', ...(director ? { director: true } : {}) });
 
 describe('petty cash controls (Andy, 2026-10-24)', () => {
-  it('keeps the second signature on a request over KES 10,000 for the Director', () => {
-    const big = { status: 'submitted' as const, totalCents: 1_500_000, signatures: { a: sig('Elias') }, requesterId: 'r', checked: null };
+  it('keeps the last of the three signatures on a request over KES 10,000 for the Director', () => {
+    const big = { status: 'submitted' as const, totalCents: 1_500_000, signatures: { a: sig('Elias'), c: sig('Doreen') }, requesterId: 'r', checked: null };
+    expect(waitingForDirector({ ...big, signatures: { a: sig('Elias') } })).toBe(false);
     expect(overDirectorLimit(big)).toBe(true);
     expect(waitingForDirector(big)).toBe(true);
     expect(nextStepFor(big, { uid: 'b', canCheck: false, canApprove: false, canSign: true })).toBeNull();

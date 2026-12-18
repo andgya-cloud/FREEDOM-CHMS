@@ -385,7 +385,7 @@ export function UserFormPage() {
               <option value="">{signatory ? 'Choose a title' : 'None'}</option>
               {PETTY_TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
-            <small className="hint">Printed under their signature. Any two stakeholders approve a request.</small>
+            <small className="hint">Printed under their signature. Any three stakeholders approve a request.</small>
           </label>
         )}
 

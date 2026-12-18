@@ -408,7 +408,7 @@ function NewRequisition({ org }: { org: Organization }) {
           <label className="field"><span>Payment code</span><input value={payCode} maxLength={40} autoCapitalize="characters" onChange={(e) => setPayCode(e.target.value.toUpperCase())} placeholder="M-Pesa code or Family Bank ref. no." /></label>
         </div>
         {codeUsed && <p className="petty-warn small">This M-Pesa code is already on {label(codeUsed)} ({codeUsed.requesterName}, {money(org, codeUsed.totalCents)}). Check it is not the same payment.</p>}
-        {bigOne && <p className="petty-warn small">This request is over {money(org, DIRECTOR_LIMIT_CENTS)}, so the Director must be one of the two signatures.</p>}
+        {bigOne && <p className="petty-warn small">This request is over {money(org, DIRECTOR_LIMIT_CENTS)}, so the Director must be one of the {REQUEST_SIGNATURES_NEEDED} signatures.</p>}
         {dupes.length > 0 && <p className="petty-warn small">Possible repeat: {dupes.map((d) => `${label(d)} (${when(d.createdAt)})`).join(', ')} asked for the same amount in {category} within {DUPLICATE_DAYS} days. You can still submit it if it is a new expense.</p>}
       </section>
       {p.seesAll && bank.asOf && <p className="petty-left">Money in the bank available after this request: <strong>{money(org, bank.availableCents - total)}</strong></p>}
@@ -472,7 +472,8 @@ function Requisition({ org }: { org: Organization }) {
   const shortOfCash = waitingToSign && bank.ready && sigs.length + 1 >= REQUEST_SIGNATURES_NEEDED && (!bank.asOf || bank.availableCents - r.totalCents < 0);
   const cashNote = shortOfCash && <p className="petty-warn">{bank.asOf ? `Not enough money in the bank to approve this: ${money(org, Math.max(0, bank.availableCents))} available, and this request is ${money(org, r.totalCents)}. Upload the latest bank statement or type today's balance, then sign.` : 'Upload the bank statement or type the bank balance first (Petty cash › Money in the bank), then sign.'}</p>;
   const signOffs = r.signatures
-    ? Array.from({ length: REQUEST_SIGNATURES_NEEDED }, (_, n) => {
+    // Requests approved under the rule of two keep their two places; waiting ones show three (Andy, 2026-12-18).
+    ? Array.from({ length: r.status === 'submitted' ? Math.max(REQUEST_SIGNATURES_NEEDED, sigs.length) : Math.max(sigs.length, 1) }, (_, n) => {
       const s = sigs[n];
       return { role: s ? s[1].role : `Signature ${n + 1}`, name: s ? `${s[1].name}${s[1].enteredBy ? ` (entered by ${s[1].enteredBy})` : ''}` : null, when: s ? when(s[1].at) : null };
     })
@@ -610,10 +611,10 @@ function Requisition({ org }: { org: Organization }) {
       </section>
       <section className="card stack">
         <h2>{r.signatures ? 'Authorization' : 'Approval history'}</h2>
-        {r.signatures && <p className="small muted">Any two to approve. A signer cannot approve twice, and the requester cannot approve their own request. Each signs from their own account or with their name and PIN.</p>}
+        {r.signatures && <p className="small muted">Any {REQUEST_SIGNATURES_NEEDED} to approve. A signer cannot approve twice, and the requester cannot approve their own request. Each signs from their own account or with their name and PIN.</p>}
         {r.notice && <p className="small muted petty-notice-line">{noticeLine(r.notice)}</p>}
         {needsAccountant && <p className="notice">Waiting for the accountant's signature. It is the last one needed.</p>}
-        {overDirectorLimit(r) && r.status === 'submitted' && <p className="notice">{needsDirector ? "Waiting for the Director's signature. " : ''}This request is over {money(org, DIRECTOR_LIMIT_CENTS)}, so the Director must be one of the two signatures.</p>}
+        {overDirectorLimit(r) && r.status === 'submitted' && <p className="notice">{needsDirector ? "Waiting for the Director's signature. " : ''}This request is over {money(org, DIRECTOR_LIMIT_CENTS)}, so the Director must be one of the {REQUEST_SIGNATURES_NEEDED} signatures.</p>}
         <ol className="petty-steps">
           <li className="done"><strong>Requested by {r.requesterName}</strong><span className="small muted">{when(r.createdAt)}</span></li>
           {signOffs.map((s, n) => (

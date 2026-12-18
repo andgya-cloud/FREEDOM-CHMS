@@ -8,9 +8,9 @@ const base: NoticeInput = {
 };
 
 describe('petty cash notices', () => {
-  it('asks for approval by any two, with the amount in the subject', () => {
+  it('asks for approval by any three, with the amount in the subject', () => {
     expect(noticeSubject(base)).toMatch(/^Approval needed: petty cash requisition ADIA-00012 \(KES 4,500/);
-    expect(noticeText(base)).toContain('Any 2 stakeholders must approve it');
+    expect(noticeText(base)).toContain('Any 3 stakeholders must approve it');
     expect(noticeText(base)).toContain('Dear Elias,');
     expect(noticeText(base)).toContain('P.O. Box 228770-00100 Nairobi');
   });

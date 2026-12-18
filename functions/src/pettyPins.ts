@@ -261,12 +261,12 @@ export const signWithPin = onCall(PASSWORDS, async (request) => {
       throw new HttpsError('failed-precondition', 'The last signature must be the accountant\'s.');
     }
     const role = title || ((signer!.permissions ?? []).includes('users.manage') ? 'Pastor' : 'Stakeholder');
-    // Above the spending limit the Director must be one of the two signatures (Andy, 2026-10-24).
+    // Above the spending limit the Director must be one of the signatures (Andy, 2026-10-24).
     const director = isDirector(signer);
     const byDirector = !!r.byDirector || isDirector((await tx.get(db.doc(`users/${r.requesterId}`))).data() as UserProfile | undefined);
     const big = { totalCents: r.totalCents as number, byDirector, status: 'submitted' as const, signatures: sigs };
     if (waitingForDirector(big) && !director) {
-      throw new HttpsError('failed-precondition', `This request is over ${formatMoney(DIRECTOR_LIMIT_CENTS, 'KES')}, so the second signature must be the Director's.`);
+      throw new HttpsError('failed-precondition', `This request is over ${formatMoney(DIRECTOR_LIMIT_CENTS, 'KES')}, so the last signature must be the Director's.`);
     }
     const approved = Object.keys(sigs).length + 1 >= REQUEST_SIGNATURES_NEEDED && (!overDirectorLimit(big) || director || directorSigned(sigs));
     await requireMonthOpen(tx, orgId, r.month);

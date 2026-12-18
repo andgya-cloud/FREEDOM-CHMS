@@ -1,8 +1,8 @@
 /**
- * ADIA petty cash: a requisition is submitted by the requester, then any two stakeholders sign it, each
+ * ADIA petty cash: a requisition is submitted by the requester, then any three stakeholders sign it, each
  * from their own account with their own password; the third signature approves it. Nobody signs their own
  * request. Requests made before signatures were introduced keep the old steps (accountant checks, then a
- * board member approves). Any two may approve, nobody twice. Firestore rules enforce the same.
+ * board member approves). Any three may approve (two before 2026-12-18), nobody twice. Firestore rules enforce the same.
  */
 
 import { ACCOUNTANT_TITLE } from './permissions.js';
@@ -91,8 +91,8 @@ export interface PettyCashRequisition {
 /** A stakeholder's signature on a requisition. */
 export interface PettyCashSignature { name: string; role: string; at?: unknown; enteredBy?: string; director?: boolean }
 
-/** Signatures that approve a requisition. */
-export const REQUEST_SIGNATURES_NEEDED = 2;
+/** Signatures that approve a requisition: any three (Andy, 2026-12-18, 1A-4A; it was two). Top-ups, the Bin and month close stay at two. */
+export const REQUEST_SIGNATURES_NEEDED = 3;
 
 /** The requisition number the server gives the 15th request: "ADIA-00015". */
 export function pettyCashNumber(prefix: string, sequence: number): string {
@@ -113,8 +113,8 @@ export interface PettyCashActor { uid: string; canCheck: boolean; canApprove: bo
 export const ACCOUNTANT_REQUIRED = false;
 
 /**
- * Spending limit (Andy, 2026-10-24): a request above KES 10,000 needs the Director as one of its two
- * signatures, so once one other person has signed, the last place is kept for him. Also checked in
+ * Spending limit (Andy, 2026-10-24; still so with three signatures, 2026-12-18 2A): a request above KES 10,000
+ * needs the Director as one of its signatures, so once all the others have signed, the last place is kept for him. Also checked in
  * firestore.rules (a client cannot approve one) and in signWithPin.
  */
 export const DIRECTOR_LIMIT_CENTS = 1_000_000;

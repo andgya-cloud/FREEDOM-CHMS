@@ -1295,7 +1295,7 @@ export const MANUAL_TOPICS: ManualTopic[] = [
   ],
   "see": "The tabs are **Overview**, **New requisition**, **Receipts** and **Reports**.",
   "tip": "If the page says no bank statement has been uploaded, requisitions cannot be approved until the latest statement is uploaded in Financial statements.",
-  "warn": "Any two signers approve. The person who asked cannot sign their own request, and nobody signs twice. KES 10,000 or more also needs Mr Andrew.",
+  "warn": "Any three signers approve. The person who asked cannot sign their own request, and nobody signs twice. KES 10,000 or more also needs Mr Andrew.",
   "img": "/manual/s-petty.jpg",
   "wide": false,
   "path": "/petty-cash"
@@ -1313,7 +1313,7 @@ export const MANUAL_TOPICS: ManualTopic[] = [
    "Or say or type what you need and press **Fill the form for me**. Check what it fills in.",
    "Press **Submit requisition**."
   ],
-  "see": "The requisition gets a number, for example FCN-00003, and waits for two signatures.",
+  "see": "The requisition gets a number, for example FCN-00003, and waits for three signatures.",
   "tip": "Press **Copy an old one** to repeat a requisition you made before.",
   "img": "/manual/s-new.jpg",
   "wide": false,
@@ -1698,7 +1698,7 @@ export const MANUAL_ROLES: ManualRole[] = [
    "s-pin"
   ],
   "remember": [
-   "Any two signers approve; nobody signs twice.",
+   "Any three signers approve; nobody signs twice.",
    "Never sign a requisition you asked for.",
    "KES 10,000 or more also needs Mr Andrew."
   ]
@@ -1821,7 +1821,7 @@ export const MANUAL_PRIVACY = {
   {
    "h": "Money",
    "items": [
-    "Every gift gets a receipt. Every requisition is signed by two different people.",
+    "Every gift gets a receipt. Every requisition is signed by three different people.",
     "Never sign a requisition you asked for, and never sign for someone else."
    ]
   }

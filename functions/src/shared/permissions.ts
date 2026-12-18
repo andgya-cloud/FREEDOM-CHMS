@@ -79,7 +79,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'settings.manage': 'Settings and organizations',
   'pettycash.request': 'Petty cash: Request (raise requisitions)',
   'pettycash.check': 'Petty cash: Sign (old tick)',
-  'pettycash.approve': 'Petty cash: Sign (approve requisitions, any two)',
+  'pettycash.approve': 'Petty cash: Sign (approve requisitions, any three)',
   'pettycash.authorize': 'Petty cash: Top up (add money; also signs)',
   'payroll.manage': 'Payroll: staff pay details and preparing pay runs',
   'payroll.approve': 'Payroll: approving pay runs and deduction rates',
