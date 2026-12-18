@@ -5,7 +5,7 @@
  * board member approves). Any three may approve (two before 2026-12-18), nobody twice. Firestore rules enforce the same.
  */
 
-import { ACCOUNTANT_TITLE } from './permissions.js';
+import { isAccountantTitle } from './permissions.js';
 
 /** ADIA Training Centre's categories (Andy asked for ones that fit the college, 2026-10-23). */
 export const PETTY_CASH_CATEGORIES = ['Training materials', 'Office & supplies', 'Staff Payments', 'Transport', 'Repairs & maintenance', 'Utilities', 'Other'] as const;
@@ -170,7 +170,7 @@ export function possibleDuplicates<T extends Pick<PettyCashRequisition, 'id' | '
 export function waitingForAccountant(r: Pick<PettyCashRequisition, 'status' | 'signatures'>): boolean {
   if (!ACCOUNTANT_REQUIRED || r.status !== 'submitted' || !r.signatures) return false;
   const sigs = Object.values(r.signatures);
-  return sigs.length >= REQUEST_SIGNATURES_NEEDED - 1 && !sigs.some((s) => s.role === ACCOUNTANT_TITLE);
+  return sigs.length >= REQUEST_SIGNATURES_NEEDED - 1 && !sigs.some((s) => isAccountantTitle(s.role));
 }
 
 /** What this person may do with a requisition right now: "sign", or on an older request "check" or "approve". */

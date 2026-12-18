@@ -4,7 +4,7 @@ import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProf
 import { canSign, requireMember, requireSelfOrKeeper, verifyPin } from './pettyPins.js';
 import { isDirector } from './pettyContacts.js';
 import { requireMonthOpen } from './pettyMonths.js';
-import { canKeepAccounts } from './shared/permissions.js';
+import { canKeepAccounts, fixedPettyTitle } from './shared/permissions.js';
 import { canAccessOrg, isPettyTitle } from './shared/permissions.js';
 import {
   BIN_DONE_LABELS, BIN_SIGNATURES_NEEDED, binActionsFor, binStateAfter, categoryLabel,
@@ -22,7 +22,7 @@ const CALLABLE = { invoker: 'public' } as const;
 const COLLECTIONS: Record<BinKind, string> = { request: 'pettyCash', fund: 'pettyFunds', receipt: 'pettyReceipts' };
 
 function titleOf(p: UserProfile) {
-  return isPettyTitle(p.pettyTitle) ? p.pettyTitle! : (p.permissions ?? []).includes('users.manage') ? 'Pastor' : 'Stakeholder';
+  return fixedPettyTitle(p.displayName) ?? (isPettyTitle(p.pettyTitle) ? p.pettyTitle! : null) ?? ((p.permissions ?? []).includes('users.manage') ? 'Pastor' : 'Stakeholder');
 }
 
 async function describe(orgId: string, kind: BinKind, data: FirebaseFirestore.DocumentData) {

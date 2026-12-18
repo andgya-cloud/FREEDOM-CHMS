@@ -13,6 +13,7 @@ import { canSign, requireMember } from './pettyPins.js';
 import { contactsFor, personKey as plainName, withContacts } from './pettyContacts.js';
 import { isSendingHour, sendingReady, withWhatsAppDefaults, type WhatsAppSettings } from './shared/whatsapp.js';
 import { PETTY_CASH_STATUS_LABELS, pettyCashBase, type PettyCashSignature } from './shared/pettyCash.js';
+import { signatureRole } from './shared/permissions.js';
 import { drawRequisition, letterheadFor, type Letterhead } from './shared/pettyVoucher.js';
 import { stampPoweredBy } from './shared/poweredBy.js';
 import {
@@ -104,7 +105,7 @@ function crestImage(file: string | null) {
 export async function voucherPdf(org: OrgInfo, r: FirebaseFirestore.DocumentData): Promise<{ name: string; data: Buffer }> {
   const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
   const sigs = sortedSigs(r.signatures);
-  const signOffs = sigs.map(([, s]) => ({ role: s.role, name: s.name, when: whenIn(org, s.at) }));
+  const signOffs = sigs.map(([, s]) => ({ role: signatureRole(s), name: s.name, when: whenIn(org, s.at) }));
   drawRequisition(pdf, org.lh, await crestImage(org.lh.crest), org.currency, {
     number: r.number ?? null, requesterName: r.requesterName, category: r.category, categoryNote: r.categoryNote ?? null, items: r.items ?? [],
     totalCents: r.totalCents, status: r.status, statusLabel: PETTY_CASH_STATUS_LABELS[r.status as keyof typeof PETTY_CASH_STATUS_LABELS] ?? r.status,
@@ -221,7 +222,7 @@ export const onPettyCashNotify = onDocumentWritten(
       const all = await stakeholders(org);
       const requester = requesterIn(all, after) ? null : await person(org, after.requesterId);
       const people = requester ? [...all, requester] : all;
-      const signers = sortedSigs(after.signatures).map(([, s]) => `${s.name} (${s.role})`);
+      const signers = sortedSigs(after.signatures).map(([, s]) => `${s.name} (${signatureRole(s)})`);
       const pdf = await voucherPdf(org, { ...after, id: reqId });
       const emailed = (await emailNotice(org, 'approved', req, link, signers, people, pdf)).sent;
       const whatsapp = await queueWhatsapp(org, reqId, 'approved', req, link, sortedSigs(after.signatures).map(([, s]) => s.name), people);
@@ -251,7 +252,7 @@ export async function remindPettyCash(now = new Date()): Promise<number> {
       const due = people.filter((p) => !asksAlreadyAnswered(p, r));
       const link = `${appUrl()}${pettyCashBase(org.type)}/${d.id}`;
       const req = noticeRequest(r);
-      const names = signed.map(([, s]) => `${s.name} (${s.role})`);
+      const names = signed.map(([, s]) => `${s.name} (${signatureRole(s)})`);
       await emailNotice(org, 'reminder', req, link, names, due, null);
       await queueWhatsapp(org, d.id, 'reminder', req, link, names, due);
       reminded += 1;
@@ -299,7 +300,7 @@ export const sendPettyEmail = onCall({ invoker: 'public', secrets: [PETTY_EMAIL_
   } else {
     const requester = requesterIn(all, r) ? null : await person(org, r.requesterId);
     people = requester ? [...all, requester] : all;
-    signers = sortedSigs(r.signatures).map(([, s]) => `${s.name} (${s.role})`);
+    signers = sortedSigs(r.signatures).map(([, s]) => `${s.name} (${signatureRole(s)})`);
     pdf = await voucherPdf(org, { ...r, id: reqId });
   }
   const { sent, problem, names } = await emailNotice(org, kind, req, link, signers, people, pdf);

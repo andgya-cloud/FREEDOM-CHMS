@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { useAuth } from './AuthContext';
 import { useLiveDoc, useLiveQuery } from '../lib/useQuery';
 import { localDateKey } from '../../functions/src/shared/datetime';
-import { ACCOUNTANT_TITLE, canKeepAccounts, isDirectorProfile, type Permission } from '../../functions/src/shared/permissions';
+import { canKeepAccounts, isAccountantTitle, pettyTitleFor, isDirectorProfile, type Permission } from '../../functions/src/shared/permissions';
 import { fundSummary, periodStartOf, type PettyCashRequisition, type PettyFund, type PettyMonth } from '../../functions/src/shared/pettyCash';
 import type { Organization } from './OrgContext';
 
@@ -29,13 +29,14 @@ export function usePettyCashAccess() {
   const canRequest = pc('pettycash.request');
   const canSign = canCheck || canApprove || canAuthorize;
   // The title printed under a signature, set on each signatory's account; the accountant's must be on every request.
-  const signRole = signTitle(profile?.pettyTitle, can('users.manage'));
-  const isAccountant = profile?.pettyTitle === ACCOUNTANT_TITLE;
+  const myTitle = pettyTitleFor(profile?.displayName, profile?.pettyTitle);
+  const signRole = signTitle(myTitle, can('users.manage'));
+  const isAccountant = isAccountantTitle(myTitle);
   // "Pastor" powers in petty cash (delete alone, the register, put back) are the Director's only (Andy, 2026-10-24).
   const isPastor = isDirectorProfile(profile);
   return { uid: user?.uid ?? '', canRequest, canCheck, canApprove, canAuthorize, canSign, signRole, isAccountant, isPastor, isKeeper: canKeepAccounts(profile), seesAll: canSign,
     // The Chairman also sees the deletion register, read-only (Andy, 2026-10-24).
-    seesRegister: isPastor || profile?.pettyTitle === 'Chairman', any: canRequest || canAuthorize };
+    seesRegister: isPastor || myTitle === 'Chairman', any: canRequest || canAuthorize };
 }
 
 /** The voucher title for a signer: the one on their account, otherwise Pastor or Stakeholder. */

@@ -143,13 +143,32 @@ export function isLibraryManager(profile: (AccessProfile & { roleId?: string }) 
 export const SIGNATORY_ROLE_ID = 'signatory';
 
 /** The title printed under each signature on a petty cash voucher. Every request needs the accountant's signature. */
-export const PETTY_TITLES = ['Director', 'Chairman', 'Administrator', 'Accountant', 'Board member'] as const;
+export const PETTY_TITLES = ['Director', 'Chairman', 'Treasurer', 'Administrator', 'Accountant', 'Board member'] as const;
 export type PettyTitle = (typeof PETTY_TITLES)[number];
 export const ACCOUNTANT_TITLE: PettyTitle = 'Accountant';
+/** The Treasurer keeps the books, so he counts as the accountant wherever the accountant is asked for. */
+export const isAccountantTitle = (t: unknown) => t === 'Accountant' || t === 'Treasurer';
 
 export function isPettyTitle(value: unknown): value is PettyTitle {
   return typeof value === 'string' && (PETTY_TITLES as readonly string[]).includes(value);
 }
+
+/**
+ * The stakeholders' titles, fixed to the person (Andy, 2026-12-18, 1A 2A 4A 5A 6A): always shown this way in
+ * ADIA, Church and Hope, on new and old vouchers, whatever is saved on the account. Matched by name.
+ */
+const FIXED_PETTY_TITLES: Record<string, PettyTitle> = {
+  andrewguya: 'Director', doreenguya: 'Director', doreenmayaka: 'Director',
+  eliasomondi: 'Chairman', danielojwang: 'Treasurer', ronaldawili: 'Board member', elizabethmutuku: 'Administrator',
+};
+const plainName = (n: string) => n.toLowerCase().replace(/[^a-z]/g, '');
+export function fixedPettyTitle(name: string | null | undefined): PettyTitle | null {
+  return name ? FIXED_PETTY_TITLES[plainName(name)] ?? null : null;
+}
+/** The title to show for a person: their fixed title, else what is saved. */
+export const pettyTitleFor = (name: string | null | undefined, saved: string | null | undefined): string => fixedPettyTitle(name) ?? saved ?? '';
+/** A signature's title as shown now (5A: old signatures show the new titles too). */
+export const signatureRole = (s: { name: string; role?: string | null }): string => fixedPettyTitle(s.name) ?? s.role ?? '';
 
 /**
  * A Reviewer (Andy, 2026-11-11, 1B 2A 3B 5B 6B): an outsider who looks around the real system to suggest

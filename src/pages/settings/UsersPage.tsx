@@ -1,3 +1,4 @@
+import { pettyTitleFor } from '../../../functions/src/shared/permissions';
 import { formatPhone, isPhoneLogin, phoneOfLogin } from '../../../functions/src/shared/phone';
 import { ssTeacherLabel } from '../../../functions/src/shared/circles';
 import { teacherLabel } from '../../../functions/src/shared/hopeClasses';
@@ -49,7 +50,7 @@ export function UsersPage() {
               <Link to={`/settings/users/${u.uid}`} className="row-main">
                 <span className="row-title">{u.displayName}{!u.active && <span className="badge badge-muted">Off</span>}</span>
                 <span className="row-detail">
-                  {u.roleId === 'teacher' ? teacherLabel(u.hopeClassIds) : u.roleId === 'ssteacher' ? ssTeacherLabel(u.ssClassName) : roleName(u.roleId)}{u.pettyTitle ? ` (${u.pettyTitle})` : ''} · {isPhoneLogin(u.email) ? `WhatsApp ${formatPhone(phoneOfLogin(u.email))}` : u.email}
+                  {u.roleId === 'teacher' ? teacherLabel(u.hopeClassIds) : u.roleId === 'ssteacher' ? ssTeacherLabel(u.ssClassName) : roleName(u.roleId)}{pettyTitleFor(u.displayName, u.pettyTitle) ? ` (${pettyTitleFor(u.displayName, u.pettyTitle)})` : ''} · {isPhoneLogin(u.email) ? `WhatsApp ${formatPhone(phoneOfLogin(u.email))}` : u.email}
                   {u.lastSignInAt ? ` · Last in ${formatDateTime(u.lastSignInAt.toDate())}` : ' · Never signed in'}
                 </span>
               </Link>

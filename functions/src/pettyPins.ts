@@ -5,7 +5,7 @@ import { auth, db, FieldValue, requireCaller, requireString, writeAudit, type Us
 import { proofAge } from './directorProof.js';
 import { canAccessOrg, canKeepAccounts, isLookOnly, isPettyTitle } from './shared/permissions.js';
 import { PETTY_CASH_ORG_TYPES, canTopUpAlone, checkPin, fundStatusAfter, fundSummary, parseAmountCents, PIN_LOCK_MINUTES, PIN_MAX_TRIES, REQUEST_SIGNATURES_NEEDED, waitingForAccountant, DIRECTOR_LIMIT_CENTS, directorSigned, overDirectorLimit, waitingForDirector, type PettyCashSignature } from './shared/pettyCash.js';
-import { ACCOUNTANT_TITLE } from './shared/permissions.js';
+import { fixedPettyTitle, isAccountantTitle } from './shared/permissions.js';
 import { contactEmail, isDirector, personKey } from './pettyContacts.js';
 import { requireMonthOpen } from './pettyMonths.js';
 import { formatMoney } from './shared/giving.js';
@@ -78,7 +78,7 @@ export const listPettySigners = onCall(CALLABLE, async (request) => {
       const name = u.displayName || u.email;
       const canAuthorize = canSign(u, orgId, 'fund');
       const isPastor = (u.permissions ?? []).includes('users.manage');
-      return { uid: d.id, name, title: u.pettyTitle ?? '', email: u.email, canAuthorize, isPastor, isDirector: isDirector(u), canTopUp: canAuthorize && canTopUpAlone(orgType, name, isPastor) };
+      return { uid: d.id, name, title: fixedPettyTitle(name) ?? u.pettyTitle ?? '', email: u.email, canAuthorize, isPastor, isDirector: isDirector(u), canTopUp: canAuthorize && canTopUpAlone(orgType, name, isPastor) };
     });
   const pins = people.length ? await db.getAll(...people.map((p) => db.doc(`pettyPins/${p.uid}`))) : [];
   // Signing with a password uses the sign-in email, which can differ from the profile's. A person may also
@@ -258,8 +258,8 @@ export const signWithPin = onCall(PASSWORDS, async (request) => {
     }
     if (r.status !== 'submitted' && !old) throw new HttpsError('failed-precondition', 'This request is no longer waiting for signatures.');
     if (r.requesterId === signerUid) throw new HttpsError('permission-denied', 'Nobody can sign their own request.');
-    const title = isPettyTitle(signer!.pettyTitle) ? signer!.pettyTitle! : '';
-    if (waitingForAccountant({ status: 'submitted', signatures: sigs }) && title !== ACCOUNTANT_TITLE) {
+    const title = fixedPettyTitle(name) ?? (isPettyTitle(signer!.pettyTitle) ? signer!.pettyTitle! : '');
+    if (waitingForAccountant({ status: 'submitted', signatures: sigs }) && !isAccountantTitle(title)) {
       throw new HttpsError('failed-precondition', 'The last signature must be the accountant\'s.');
     }
     const role = title || ((signer!.permissions ?? []).includes('users.manage') ? 'Pastor' : 'Stakeholder');

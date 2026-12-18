@@ -1,7 +1,7 @@
 import { cleanKeyInJobs, type CounterJob } from './shared/counters.js';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, auth, FieldValue, requireCaller, requireString, requireStringArray, writeAudit, type UserProfile } from './common.js';
-import { DEFAULT_ROLES, HELPER_ROLE_ID, TEACHER_ROLE_ID, SS_TEACHER_ROLE, REVIEWER_ROLE_ID, VIEWER_ROLE_ID, ANDY_ONLY_ROLES, isDirectorProfile, TEAM_ROLE_ID, TRAINER_ROLE_ID, can, canKeepAccounts, canManageTeamAccount, accountPermissions, isDefaultRoleId, isPettyTitle, LIMITED_TICKS, type LimitedTick, type RoleDefinition } from './shared/permissions.js';
+import { DEFAULT_ROLES, HELPER_ROLE_ID, TEACHER_ROLE_ID, SS_TEACHER_ROLE, REVIEWER_ROLE_ID, VIEWER_ROLE_ID, ANDY_ONLY_ROLES, isDirectorProfile, TEAM_ROLE_ID, TRAINER_ROLE_ID, can, canKeepAccounts, canManageTeamAccount, accountPermissions, isDefaultRoleId, isPettyTitle, LIMITED_TICKS, type LimitedTick, type RoleDefinition, fixedPettyTitle } from './shared/permissions.js';
 import { passwordProblems } from './shared/password.js';
 import { normalizePhone } from './shared/phone.js';
 import { passwordInUse, saveSigningPassword } from './pettyPins.js';
@@ -211,7 +211,8 @@ export const createUser = onCall(PASSWORDS, async (request) => {
   const orgIds = requireStringArray(data.orgIds ?? [], 'the organizations');
   const extraPermissions = teamOnly ? [] : requireStringArray(data.extraPermissions ?? [], 'the permissions');
   const password = checkPassword(data.password, email);
-  const pettyTitle = teamOnly ? '' : pettyTitleFrom(data.pettyTitle);
+  // Stakeholders' titles are fixed to the person (Andy, 2026-12-18, 4A).
+  const pettyTitle = teamOnly ? '' : fixedPettyTitle(displayName) ?? pettyTitleFrom(data.pettyTitle);
   const phone = phoneFrom(data.phone);
   const dept = roleId === TRAINER_ROLE_ID ? await trainerDepartments(data.departments, orgIds) : { trainerCourseIds: [], registerClasses: [] };
   if (ANDY_ONLY_ROLES.includes(roleId) && !isDirectorProfile(caller.profile)) throw new HttpsError('permission-denied', ONLY_ANDY_REVIEWERS);
@@ -293,7 +294,7 @@ export const updateUser = onCall(CALLABLE, async (request) => {
   if (data.extraPermissions !== undefined && !teamOnly) next.extraPermissions = requireStringArray(data.extraPermissions, 'the permissions');
   if (data.allOrgs !== undefined && !teamOnly) next.allOrgs = data.allOrgs === true;
   if (data.active !== undefined) next.active = data.active === true;
-  if (data.pettyTitle !== undefined && !teamOnly) next.pettyTitle = pettyTitleFrom(data.pettyTitle);
+  if (data.pettyTitle !== undefined && !teamOnly) next.pettyTitle = fixedPettyTitle(typeof next.displayName === 'string' ? next.displayName : null) ?? pettyTitleFrom(data.pettyTitle);
   if (data.phone !== undefined) next.phone = phoneFrom(data.phone);
 
   const merged = { ...current, ...next };

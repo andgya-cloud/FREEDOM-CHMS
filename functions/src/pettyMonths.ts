@@ -2,7 +2,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db, FieldValue, requireCaller, requireString, writeAudit, type UserProfile } from './common.js';
 import { canSign, requireMember, requireSelfOrKeeper, verifyPin } from './pettyPins.js';
 import { isDirector } from './pettyContacts.js';
-import { isPettyTitle } from './shared/permissions.js';
+import { isPettyTitle, fixedPettyTitle } from './shared/permissions.js';
 import { MONTH_CLOSE_SIGNATURES, type PettyMonth } from './shared/pettyCash.js';
 import { todayIn } from './reports.js';
 
@@ -50,7 +50,7 @@ export const closePettyMonth = onCall(CALLABLE, async (request) => {
     throw new HttpsError('failed-precondition', `${waiting.length} request${waiting.length === 1 ? ' is' : 's are'} still waiting for signatures (${waiting.map((d) => d.get('number') ?? 'new').slice(0, 5).join(', ')}). Approve or reject ${waiting.length === 1 ? 'it' : 'them'} first.`);
   }
   const name = signer!.displayName || signer!.email;
-  const role = isPettyTitle(signer!.pettyTitle) ? signer!.pettyTitle! : 'Stakeholder';
+  const role = fixedPettyTitle(name) ?? (isPettyTitle(signer!.pettyTitle) ? signer!.pettyTitle! : 'Stakeholder');
   const ref = monthRef(orgId, month);
   const status = await db.runTransaction(async (tx) => {
     const m = (await tx.get(ref)).data() as PettyMonth | undefined;

@@ -3,7 +3,7 @@ import { aiFill } from '../../lib/aiWrite';
 import { AI_MARK, AiTip } from '../../components/Ai';
 import { VoiceButton } from '../../components/VoiceButton';
 import { Greeting } from '../../components/Greeting';
-import { SIGNATORY_ROLE_ID } from '../../../functions/src/shared/permissions';
+import { SIGNATORY_ROLE_ID, signatureRole } from '../../../functions/src/shared/permissions';
 import { createPortal } from 'react-dom';
 import { BankMoneyCard, useBankMoney } from '../finance/BankMoney';
 import { BudgetWarning } from '../finance/BudgetWarning';
@@ -476,7 +476,7 @@ function Requisition({ org }: { org: Organization }) {
     // Requests approved under the rule of two keep their two places; waiting ones show three (Andy, 2026-12-18).
     ? Array.from({ length: r.status === 'submitted' ? Math.max(REQUEST_SIGNATURES_NEEDED, sigs.length) : Math.max(sigs.length, 1) }, (_, n) => {
       const s = sigs[n];
-      return { role: s ? s[1].role : `Signature ${n + 1}`, name: s ? `${s[1].name}${s[1].enteredBy ? ` (entered by ${s[1].enteredBy})` : ''}` : null, when: s ? when(s[1].at) : null };
+      return { role: s ? signatureRole(s[1]) : `Signature ${n + 1}`, name: s ? `${s[1].name}${s[1].enteredBy ? ` (entered by ${s[1].enteredBy})` : ''}` : null, when: s ? when(s[1].at) : null };
     })
     : [
       { role: 'Accountant', name: r.checked?.name ?? null, when: r.checked ? when(r.checked.at) : null },
@@ -520,7 +520,7 @@ function Requisition({ org }: { org: Organization }) {
   // The approved voucher for WhatsApp is made and recorded on the server (Andy, 2026-12-18, 4A); offline, this device makes it.
   const voucherFor = (to?: string) => pettyVoucherForWhatsapp(org.id, r!.id, to).catch(() => makePdf());
   async function whatsappTo(phone: string, name: string) {
-    const link = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(waText(org, r!, sigs.map(([, s]) => `${s.name} (${s.role})`)))}`;
+    const link = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(waText(org, r!, sigs.map(([, s]) => `${s.name} (${signatureRole(s)})`)))}`;
     if (r!.status !== 'approved') { window.open(link, '_blank', 'noopener'); return; }
     const w = window.open('about:blank', '_blank');
     try {
@@ -533,7 +533,7 @@ function Requisition({ org }: { org: Organization }) {
     }
   }
   async function sendWhatsapp() {
-    const text = waText(org, r!, sigs.map(([, s]) => `${s.name} (${s.role})`));
+    const text = waText(org, r!, sigs.map(([, s]) => `${s.name} (${signatureRole(s)})`));
     if (r!.status !== 'approved') { window.open(waLink(text), '_blank', 'noopener'); return; }
     if (canSharePdf()) {
       try {

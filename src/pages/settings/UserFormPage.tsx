@@ -17,7 +17,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { COMMON_DEPARTMENT } from '../../../functions/src/shared/commonCourses';
 import { HOPE_CLASSES, classLabel } from '../../../functions/src/shared/hopeClasses';
 import { cleanClasses, DEFAULT_SS_CLASSES, SS_HEAD_CLASS, SS_HEAD_LABEL, ssClassWithLeader, type SsClass } from '../../../functions/src/shared/sundaySchool';
-import { canKeepAccounts, LIMITED_LABELS, LIMITED_TICKS, GRANTABLE_PERMISSIONS, HELPER_ROLE_ID, TEACHER_ROLE_ID, ANDY_ONLY_ROLES, isDirectorProfile, PERMISSION_LABELS, PETTY_TITLES, LABTECH_ROLE_ID, LIBRARIAN_ROLE_ID, PRINCIPAL_ROLE_ID, SIGNATORY_ROLE_ID, TEAM_ROLE_ID, TRAINER_ROLE_ID } from '../../../functions/src/shared/permissions';
+import { canKeepAccounts, LIMITED_LABELS, LIMITED_TICKS, GRANTABLE_PERMISSIONS, HELPER_ROLE_ID, TEACHER_ROLE_ID, ANDY_ONLY_ROLES, isDirectorProfile, PERMISSION_LABELS, PETTY_TITLES, fixedPettyTitle, LABTECH_ROLE_ID, LIBRARIAN_ROLE_ID, PRINCIPAL_ROLE_ID, SIGNATORY_ROLE_ID, TEAM_ROLE_ID, TRAINER_ROLE_ID } from '../../../functions/src/shared/permissions';
 import { PasswordInput } from '../../components/PasswordInput';
 import { passwordProblems } from '../../../functions/src/shared/password';
 import { passwordProof } from '../../lib/pettyPin';
@@ -149,7 +149,7 @@ export function UserFormPage() {
     if (isNew && !/^\S+@\S+\.\S+$/.test(form.email) && !normalizePhone(form.email)) return setError('Enter a valid email, or their WhatsApp number, e.g. 0712 345 678.');
     if (isNew && passwordProblems(form.password, form.email).length) return setError('The temporary password is not strong enough.');
     if (!role?.isOwner && !form.allOrgs && form.orgIds.length === 0) return setError('Choose at least one organization.');
-    if (signatory && !form.pettyTitle) return setError('Choose the title printed under their signature.');
+    if (signatory && !form.pettyTitle && !fixedPettyTitle(form.displayName)) return setError('Choose the title printed under their signature.');
     if (principal && (form.allOrgs || form.orgIds.some((id) => !colleges.includes(id)))) return setError(`The ${form.roleId === TRAINER_ROLE_ID ? 'trainer' : form.roleId === LABTECH_ROLE_ID ? 'lab technician' : form.roleId === LIBRARIAN_ROLE_ID ? 'librarian' : 'principal'} works at ADIA only. Untick the other organizations.`);
     if (form.roleId === LABTECH_ROLE_ID && form.inventory.length === 0) return setError('Tick the department whose inventory they count.');
     if (form.roleId === 'ssteacher' && !form.ssClass) return setError('Pick the Sunday school class this teacher counts.');
@@ -163,7 +163,7 @@ export function UserFormPage() {
         : {
           displayName: form.displayName.trim(), roleId: form.roleId, allOrgs: form.allOrgs, orgIds: form.orgIds,
           extraPermissions: role?.isOwner || signatory || principal || form.roleId === TEACHER_ROLE_ID || form.roleId === 'ssteacher' || form.roleId === 'youth' ? [] : form.extraPermissions,
-          pettyTitle: showTitle ? form.pettyTitle : '',
+          pettyTitle: showTitle ? fixedPettyTitle(form.displayName) ?? form.pettyTitle : '',
           phone: form.phone.trim(),
           departments: form.roleId === TRAINER_ROLE_ID ? form.departments : [],
           inventoryDepartments: counts ? form.inventory : [],
@@ -381,11 +381,15 @@ export function UserFormPage() {
         {showTitle && (
           <label className="field">
             <span>Title on petty cash vouchers</span>
+            {fixedPettyTitle(form.displayName) ? (
+              <input value={fixedPettyTitle(form.displayName)!} readOnly disabled />
+            ) : (
             <select value={form.pettyTitle} onChange={(e) => set('pettyTitle', e.target.value)}>
               <option value="">{signatory ? 'Choose a title' : 'None'}</option>
               {PETTY_TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
-            <small className="hint">Printed under their signature. Any three stakeholders approve a request.</small>
+            )}
+            <small className="hint">{fixedPettyTitle(form.displayName) ? 'Fixed for this person (Andy, 18 Dec 2026).' : 'Printed under their signature.'} Any three stakeholders approve a request.</small>
           </label>
         )}
 

@@ -111,5 +111,5 @@ export function changeLabel(now: number, before: number): string {
 }
 
 /** Who prepares and who may approve the report (Andy 2A, 2026-11-08). */
-export const REPORT_PREPARED_BY = { name: "Daniel Ojwang'", role: 'Accountant' };
+export const REPORT_PREPARED_BY = { name: "Daniel Ojwang'", role: 'Treasurer' };
 export const REPORT_APPROVERS = ['Andrew Guya', 'Doreen Guya', 'Elias Omondi'] as const;
