@@ -36,7 +36,7 @@ export function usePettyCashAccess() {
   const isPastor = isDirectorProfile(profile);
   return { uid: user?.uid ?? '', canRequest, canCheck, canApprove, canAuthorize, canSign, signRole, isAccountant, isPastor, isKeeper: canKeepAccounts(profile), seesAll: canSign,
     // The Chairman also sees the deletion register, read-only (Andy, 2026-10-24).
-    seesRegister: isPastor || myTitle === 'Chairman', any: canRequest || canAuthorize };
+    seesRegister: isPastor || canKeepAccounts(profile) || myTitle === 'Chairman', any: canRequest || canAuthorize };
 }
 
 /** The voucher title for a signer: the one on their account, otherwise Pastor or Stakeholder. */

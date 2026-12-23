@@ -17,6 +17,7 @@ import { requisitionPdf } from '../../lib/pettyPdf';
 import { takePettyPrefill } from '../../lib/pettyPrefill';
 import { listPettyContacts, listPettySigners, pettyAvailable, pettyVoucherForWhatsapp, raisePettyRequest, sendPettyEmail, signWithPin, type PettySigner } from '../../lib/pettyPin';
 import { VoucherSends } from './VoucherSends';
+import { UploadRequisitions } from './PettyUpload';
 import { PettySignBox } from './PettySignBox';
 import { canKeepAccounts } from '../../../functions/src/shared/permissions';
 
@@ -321,6 +322,7 @@ function NewRequisition({ org }: { org: Organization }) {
       <div className="page-head"><h1>New requisition</h1></div>
       <PettyNav org={org} />
       <AvailableNow org={org} bank={bank} />
+      <UploadRequisitions org={org} />
       {/* A small link, so the form comes first (Andy 6A, 2026-10-30). */}
       {previous.length > 0 && (
         <details className="petty-copy">
@@ -468,6 +470,11 @@ function Requisition({ org }: { org: Organization }) {
   const name = profile?.displayName ?? 'Staff';
   const act = (write: Promise<unknown>, done: string) => { write.catch((err) => toast.show(friendlyError(err))); toast.show(done); };
   const sigs = signaturesOf(r);
+  // Deleting (Andy, 2026-12-23, 1A 3A): the Director, or Andrew/Doreen for a requisition not yet approved, deletes alone;
+  // so does the requester while nobody has signed. Everyone else needs two signers. Signers so far stay on the Bin record.
+  const signedNames = Object.values(r.signatures ?? {}).map((s) => s.name).filter(Boolean);
+  const deleteAlone = p.isPastor || (p.isKeeper && r.status !== 'approved')
+    || (r.status !== 'approved' && r.requesterId === p.uid && signedNames.length === 0 && !r.checked);
   // The last signature may not take the cash left below zero (Andy, 2026-10-24).
   // Paid from the bank (Andy, 2026-11-09, 4A): the last signature may not go above the money available.
   const shortOfCash = waitingToSign && bank.ready && sigs.length + 1 >= REQUEST_SIGNATURES_NEEDED && (!bank.asOf || bank.availableCents - r.totalCents < 0);
@@ -665,14 +672,19 @@ function Requisition({ org }: { org: Organization }) {
       )}
       <ReceiptsBox org={org} req={r} receipts={receipts} locked={locked} />
       {(p.canSign || r.requesterId === p.uid) && (r.status !== 'approved' || p.isKeeper) && (
-        <section className="card stack no-print">
-          <h2>Delete this request</h2>
-          <p className="small muted">{p.isPastor ? 'You can delete it on your own.' : 'Any two signers must approve.'} It then moves to the Bin, out of every list and the budget figures, and can be put back from there.</p>
-          <div className="row-actions"><button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>Delete request</button></div>
+        <section className="card stack no-print petty-delete-card">
+          <h2>Delete this requisition</h2>
+          <p className="small muted">
+            {deleteAlone
+              ? (r.status === 'approved' ? 'It is already approved, so only you or Andrew Guya / Doreen can delete it.' : 'It is not approved yet, so you can delete it on your own.')
+              : 'Any two signers must approve: you sign first.'} A reason is required. It moves to the Bin, out of every list and the budget figures, and only Andrew Guya or Doreen can put it back.
+          </p>
+          {signedNames.length > 0 && <p className="small">Signed so far by {signedNames.join(', ')}. Their names stay on the Bin record.</p>}
+          <div className="row-actions"><button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>Delete requisition</button></div>
         </section>
       )}
-      <AskDeleteDialog org={org} kind="request" targetId={r.id} open={confirmDelete} onClose={() => setConfirmDelete(false)}
-        title={`Delete ${label(r)}?`} body={`${money(org, r.totalCents)} · ${categoryLabel(r)}.`} />
+      <AskDeleteDialog org={org} kind="request" targetId={r.id} open={confirmDelete} onClose={() => setConfirmDelete(false)} alone={deleteAlone} signedBy={signedNames}
+        title={`Delete ${label(r)}?`} body={`${money(org, r.totalCents)} · ${categoryLabel(r)} · by ${r.requesterName}.`} />
     </div>
   );
 }

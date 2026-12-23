@@ -93,16 +93,16 @@ export const pettyBinSign = onCall(CALLABLE, async (request) => {
 
     if (withdraw) {
       if (!motion) throw new HttpsError('failed-precondition', 'Nothing is waiting here.');
-      if (motion.startedBy !== caller.uid && !isDirector(caller.profile)) {
+      if (motion.startedBy !== caller.uid && !isDirector(caller.profile) && !canKeepAccounts(caller.profile)) {
         throw new HttpsError('permission-denied', 'Only whoever asked, or the pastor, can withdraw this.');
       }
       tx.set(binRef, { ...bin, motion: null, updatedAt: FieldValue.serverTimestamp(), updatedBy: caller.uid });
       return { outcome: 'withdrawn' as const, count: 0, action: motion.action };
     }
 
-    // Only the Director (the pastor account), signed in as himself, puts entries back (Andy, 2026-10-24).
-    if (action === 'restore' && !(signerUid === caller.uid && isDirector(caller.profile))) {
-      throw new HttpsError('permission-denied', 'Only the Director can put entries back.');
+    // Only Andrew Guya or Doreen, signed in as themselves, put entries back, each alone (Andy, 2026-12-23; was the Director only).
+    if (action === 'restore' && !(signerUid === caller.uid && (isDirector(caller.profile) || canKeepAccounts(caller.profile)))) {
+      throw new HttpsError('permission-denied', 'Only Andrew Guya or Doreen can put entries back.');
     }
     if (motion && motion.action !== action) throw new HttpsError('failed-precondition', `This is already waiting for "${motion.action}". Sign or withdraw that first.`);
     if (!motion && !binActionsFor(bin.state).includes(action)) throw new HttpsError('failed-precondition', 'That cannot be done to this entry now.');
@@ -115,10 +115,19 @@ export const pettyBinSign = onCall(CALLABLE, async (request) => {
     // Any petty cash signer may sign; whoever made the entry may also ask to delete it (and counts as the first).
     const mayAsk = !motion && action === 'delete' && ownerOf(kind, target) === signerUid && canAccessOrg(signer, orgId);
     if (!canSign(signer, orgId, 'request') && !mayAsk) throw new HttpsError('permission-denied', 'That person cannot sign this.');
-    // Only the Director acts alone (Andy, 2026-10-24); Doreen and everyone else need two signatures.
-    const pastor = isDirector(signer);
-    // The pastor (Director) may leave the reason out; everyone else gives one.
-    if (!motion && action === 'delete' && reason.length < 3 && !pastor) throw new HttpsError('invalid-argument', 'Please give a reason for deleting.');
+    // Who acts alone (Andy, 2026-10-24 and 2026-12-23, 1A 2A 3A): the Director always; Andrew or Doreen to delete a
+    // requisition that is not approved yet and to put anything back; the requester to delete their own request
+    // while nobody has signed it. Everyone else needs two signatures.
+    const keeper = signerUid === caller.uid && canKeepAccounts(signer);
+    const unapprovedRequest = kind === 'request' && target.status !== 'approved';
+    const ownUnsigned = unapprovedRequest && action === 'delete' && signerUid === caller.uid && target.requesterId === signerUid
+      && Object.keys(target.signatures ?? {}).length === 0 && !target.checked;
+    const pastor = isDirector(signer) || (keeper && (action === 'restore' || (action === 'delete' && unapprovedRequest))) || ownUnsigned;
+    // A requisition is deleted only with a reason (2A); for other entries the Director may leave it out.
+    if (!motion && action === 'delete' && reason.length < 3 && (kind === 'request' || !isDirector(signer))) throw new HttpsError('invalid-argument', 'Please give a reason for deleting.');
+    // A request that had signatures keeps their names on the Bin record (3A).
+    const hadSignatures = kind === 'request' && action === 'delete'
+      ? Object.values((target.signatures ?? {}) as Record<string, { name?: string }>).map((s) => s.name ?? '').filter(Boolean) : [];
 
     const sig: BinSignature = { uid: signerUid, name: signer.displayName || signer.email, title: titleOf(signer), at: Timestamp.now(), ...proxy };
     const next = { action, reason: motion?.reason ?? reason, startedBy: motion?.startedBy ?? signerUid, signatures: [...sigs, sig] };
@@ -147,7 +156,7 @@ export const pettyBinSign = onCall(CALLABLE, async (request) => {
     }
     tx.set(binRef, {
       ...bin, state: binStateAfter(action), motion: null,
-      history: [...bin.history, { action, reason: next.reason, signatures: next.signatures, doneAt: Timestamp.now(), ...(sole ? { sole: true } : {}) }], ...stamp,
+      history: [...bin.history, { action, reason: next.reason, signatures: next.signatures, doneAt: Timestamp.now(), ...(sole ? { sole: true } : {}), ...(hadSignatures.length ? { hadSignatures } : {}) }], ...stamp,
     });
     return { outcome: 'done' as const, count: next.signatures.length, action };
   });
@@ -155,7 +164,7 @@ export const pettyBinSign = onCall(CALLABLE, async (request) => {
   // Receipt files stay (unreachable once their receipt record is gone) so a put-back brings them back.
   await writeAudit({
     actorUid: signerUid, actorEmail: signer.email, action: `petty_bin_${result.outcome}`, path: targetRef.path, collection: COLLECTIONS[kind], docId: targetId, orgId,
-    note: result.outcome === 'done' ? `${BIN_DONE_LABELS[action]}${result.count === 1 ? ' (pastor alone)' : ''}` : `${action} (${result.count} of ${BIN_SIGNATURES_NEEDED})`,
+    note: result.outcome === 'done' ? `${BIN_DONE_LABELS[action]}${result.count === 1 ? ' (alone)' : ''}` : `${action} (${result.count} of ${BIN_SIGNATURES_NEEDED})`,
   });
   return result;
 });

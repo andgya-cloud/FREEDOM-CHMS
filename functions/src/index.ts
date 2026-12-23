@@ -25,6 +25,7 @@ export { examSheetToLecturer } from './examAssign.js';
 export { commonCourseAccess } from './commonCourses.js';
 export { raisePettyRequest } from './pettyRaise.js';
 export { importPastPetty } from './pettyPast.js';
+export { uploadPettyRequests } from './pettyUpload.js';
 export { matchBankPayments } from './pettyBankMatch.js';
 export { pettyAvailable, typeBankBalance } from './pettyBankTyped.js';
 export { onPettyCashNotify, pettyCashReminders, sendPettyWhatsapp, sendPettyEmail, listPettyContacts, pettyVoucherForWhatsapp } from './pettyNotify.js';

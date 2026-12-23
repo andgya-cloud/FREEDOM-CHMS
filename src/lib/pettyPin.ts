@@ -147,3 +147,16 @@ export async function pettyAvailable(orgId: string): Promise<{ asOf: string; ava
   const res = await httpsCallable<{ orgId: string }, { asOf: string; availableCents: number }>(functions, 'pettyAvailable')({ orgId });
   return res.data;
 }
+
+/** One requisition read from the upload template, as sent to the server (Andy, 2026-12-23). */
+export interface UploadRequisitionInput {
+  line: number; date: string; requestedBy: string; category: string; categoryNote: string | null;
+  items: { description: string; quantity: number; unitPriceCents: number; amountCents: number }[]; payee: string | null; mpesaCode: string | null;
+}
+export interface UploadResult { line: number; ok: boolean; problems: string[]; requesterName: string; month: string; totalCents: number }
+
+/** Checks requisitions from a file and, when `save` is true and all are right, saves them waiting for signatures. */
+export async function uploadPettyRequests(orgId: string, requisitions: UploadRequisitionInput[], save: boolean) {
+  const res = await httpsCallable<object, { saved: number; results: UploadResult[]; ids: string[] }>(functions, 'uploadPettyRequests')({ orgId, requisitions, save });
+  return res.data;
+}

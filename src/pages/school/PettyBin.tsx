@@ -45,12 +45,19 @@ export function usePettyBin(org: Organization) {
 }
 
 /** Asks to move an entry to the bin: the person signed in signs first and gives a reason. */
-export function AskDeleteDialog({ org, kind, targetId, title, body, open, onClose, onDone }: {
+export function AskDeleteDialog({ org, kind, targetId, title, body, open, onClose, onDone, alone: aloneProp, signedBy }: {
   org: Organization; kind: BinKind; targetId: string; title: string; body: string; open: boolean; onClose: () => void; onDone?: () => void;
+  /** This person deletes it on their own (the Director; Andrew or Doreen for a requisition not yet approved; the requester before anyone signs). */
+  alone?: boolean;
+  /** Names of people who already signed a requisition: they are noted on the Bin record. */
+  signedBy?: string[];
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const toast = useToast();
-  const { isPastor } = usePettyCashAccess();
+  const { isPastor: director } = usePettyCashAccess();
+  const isPastor = aloneProp ?? director;
+  // A requisition always needs a reason (Andy 2A, 2026-12-23).
+  const reasonNeeded = kind === 'request' || !isPastor;
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -77,13 +84,14 @@ export function AskDeleteDialog({ org, kind, targetId, title, body, open, onClos
     <dialog ref={ref} className="dialog" onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <h2>{title}</h2>
       <p>{body}</p>
-      <p className="small muted">{isPastor ? 'It moves to the Bin straight away and is recorded in the deletion register. You can put it back from the Bin.' : 'You sign first. It moves to the Bin once one more signer approves, and can be put back from there.'}</p>
-      <label className="field"><span>{isPastor ? 'Reason (optional)' : 'Reason for deleting'}</span>
+      {signedBy && signedBy.length > 0 && <p className="small">Already signed by {signedBy.join(', ')}. Their names are kept on the Bin record.</p>}
+      <p className="small muted">{isPastor ? 'It moves to the Bin straight away and is recorded in the deletion register.' : 'You sign first. It moves to the Bin once one more signer approves.'} Only Andrew Guya or Doreen can put it back.</p>
+      <label className="field"><span>{reasonNeeded ? 'Reason for deleting' : 'Reason (optional)'}</span>
         <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Entered twice by mistake" disabled={busy} />
       </label>
       <div className="dialog-actions">
         <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" className="btn btn-danger" onClick={() => void go()} disabled={busy || (!isPastor && reason.trim().length < 3)}>{busy ? (isPastor ? 'Deleting…' : 'Signing…') : isPastor ? 'Delete' : 'Sign and ask'}</button>
+        <button type="button" className="btn btn-danger" onClick={() => void go()} disabled={busy || (reasonNeeded && reason.trim().length < 3)}>{busy ? (isPastor ? 'Deleting…' : 'Signing…') : isPastor ? 'Delete' : 'Sign and ask'}</button>
       </div>
     </dialog>
   );
@@ -145,7 +153,7 @@ function BinView({ org }: { org: Organization }) {
         {p.seesRegister && <button type="button" className="btn btn-quiet no-print" onClick={() => window.print()}>Print register</button>}
       </div>
       <PettyNav org={org} />
-      <p className="muted small no-print">{p.isPastor ? 'You can delete, delete forever and put back on your own. Only you can put entries back, even ones deleted forever, from the register below. Other signers need any two of them to delete.' : 'Deleting and deleting forever each need any two signers. Whoever asks signs first. Only the Director can put an entry back.'}{p.isPastor ? ' Every step is recorded below.' : ''}</p>
+      <p className="muted small no-print">{p.isPastor ? 'You can delete, delete forever and put back on your own. Only you and Doreen can put entries back, even ones deleted forever, from the register below. Other signers need any two of them to delete.' : 'Deleting and deleting forever each need any two signers. Whoever asks signs first. Only Andrew Guya or Doreen can put an entry back.'}{p.isPastor ? ' Every step is recorded below.' : ''}</p>
 
       <section className="card stack no-print">
         <h2>Waiting for a second signer</h2>
@@ -160,7 +168,7 @@ function BinView({ org }: { org: Organization }) {
                   <p className="small">Asked by {signers(m.signatures)} · {m.signatures.length} of {BIN_SIGNATURES_NEEDED} signatures{m.reason ? ` · Reason: ${m.reason}` : ''}</p>
                   <div className="row-actions">
                     {p.canSign && !mine && <button type="button" className="btn btn-primary" onClick={() => void act(r, m.action)}>Approve as me</button>}
-                    {(m.startedBy === p.uid || p.isPastor) && <button type="button" className="btn btn-quiet" onClick={() => void act(r, m.action, { withdraw: true })}>Withdraw</button>}
+                    {(m.startedBy === p.uid || p.isPastor || p.isKeeper) && <button type="button" className="btn btn-quiet" onClick={() => void act(r, m.action, { withdraw: true })}>Withdraw</button>}
                   </div>
                   <PettySignBox label="Or another signer approves on this device with their name and PIN." orgId={org.id} exclude={m.signatures.map((s) => s.uid)} confirmLabel="✓ Approve"
                     sign={async (uid, pin) => toastFor((await binSign({ orgId: org.id, kind: r.kind, targetId: r.targetId, action: m.action, signerUid: uid, pin })).outcome, m.action)} />
@@ -184,17 +192,17 @@ function BinView({ org }: { org: Organization }) {
                   {last && <p className="small muted">Deleted {stamp(last.doneAt)} by {signers(last.signatures)}. Reason: {last.reason}</p>}
                   {p.canSign && (
                     <div className="row-actions">
-                      {p.isPastor && <button type="button" className="btn btn-quiet" onClick={() => { setReason(''); setAsking({ row: r, action: 'restore' }); }}>Put back</button>}
+                      {(p.isPastor || p.isKeeper) && <button type="button" className="btn btn-quiet" onClick={() => { setReason(''); setAsking({ row: r, action: 'restore' }); }}>Put back</button>}
                       <button type="button" className="btn btn-quiet danger-text" onClick={() => { setReason(''); setAsking({ row: r, action: 'purge' }); }}>Delete forever</button>
                     </div>
                   )}
                   {asking?.row.id === r.id && (
                     <div className="petty-bin-ask">
-                      <p className="small">{asking.action === 'purge' ? 'It disappears for everyone. Only the Director can bring it back, from the deletion register.' : 'It comes back exactly as it was.'} {p.isPastor ? 'This happens straight away.' : 'You sign first; one more signer must approve.'}</p>
+                      <p className="small">{asking.action === 'purge' ? 'It disappears for everyone. Only Andrew Guya or Doreen can bring it back, from the deletion register.' : 'It comes back exactly as it was.'} {p.isPastor || (asking.action === 'restore' && p.isKeeper) ? 'This happens straight away.' : 'You sign first; one more signer must approve.'}</p>
                       <label className="field"><span>Reason (optional)</span><input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></label>
                       <div className="row-actions">
                         <button type="button" className="btn btn-quiet" onClick={() => setAsking(null)}>Cancel</button>
-                        <button type="button" className={asking.action === 'purge' ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => { void act(r, asking.action, { reason }); setAsking(null); }}>{p.isPastor ? '' : 'Sign and ask: '}{BIN_ACTION_LABELS[asking.action]}</button>
+                        <button type="button" className={asking.action === 'purge' ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => { void act(r, asking.action, { reason }); setAsking(null); }}>{p.isPastor || (asking.action === 'restore' && p.isKeeper) ? '' : 'Sign and ask: '}{BIN_ACTION_LABELS[asking.action]}</button>
                       </div>
                     </div>
                   )}
@@ -212,7 +220,7 @@ function BinView({ org }: { org: Organization }) {
       {p.seesRegister && (
       <section className="card stack">
         <h2>Deletion register</h2>
-        <p className="small muted">{org.name}. Every entry moved to the bin, put back or deleted forever, with who approved it. {p.isPastor ? 'Only you can put an entry back, even one deleted forever.' : 'You can see it for audit; only the Director can put an entry back.'}</p>
+        <p className="small muted">{org.name}. Every entry moved to the bin, put back or deleted forever, with who approved it. {p.isPastor || p.isKeeper ? 'Only Andrew Guya and Doreen can put an entry back, even one deleted forever.' : 'You can see it for audit; only Andrew Guya or Doreen can put an entry back.'}</p>
         {register.length === 0 ? <p className="muted small">Nothing has been deleted.</p> : (
           <div className="table-scroll">
             <table className="table petty-register">
@@ -224,8 +232,8 @@ function BinView({ org }: { org: Organization }) {
                     <td>{what(row)}</td>
                     <td>{BIN_DONE_LABELS[h.action]}</td>
                     <td>{h.reason || '—'}</td>
-                    <td>{h.signatures.map((s) => <div key={s.uid}>{s.name}, {s.title}<span className="small muted"> · {stamp(s.at)}</span></div>)}{h.sole && <div className="small muted">Sole approval</div>}</td>
-                    <td className="no-print">{p.isPastor && h === row.history[row.history.length - 1] && row.state !== 'live' && !row.motion && (
+                    <td>{h.signatures.map((s) => <div key={s.uid}>{s.name}, {s.title}<span className="small muted"> · {stamp(s.at)}</span></div>)}{h.sole && <div className="small muted">Sole approval</div>}{h.hadSignatures && h.hadSignatures.length > 0 && <div className="small muted">Had been signed by {h.hadSignatures.join(', ')}</div>}</td>
+                    <td className="no-print">{(p.isPastor || p.isKeeper) && h === row.history[row.history.length - 1] && row.state !== 'live' && !row.motion && (
                       <button type="button" className="btn btn-quiet" onClick={() => setRestoring(row)}>Put back</button>
                     )}</td>
                   </tr>

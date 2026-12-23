@@ -3237,3 +3237,18 @@ button.tt-slot:hover, .tt-slot.tt-on { border-color: var(--gold, #c99a3c); }
 
 /* Who uses the app (v317): a name in the table opens that person's pages and buttons. */
 .usage-name { background: none; border: 0; padding: 0; font: inherit; color: var(--accent, #1d4ed8); text-decoration: underline; cursor: pointer; text-align: left; }
+
+/* Petty cash: requisitions from a file (2026-12-23). */
+.petty-upload > summary { cursor: pointer; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.petty-upload[open] > summary { margin-bottom: 0.75rem; }
+.petty-upload-steps { margin: 0; padding-left: 1.2rem; }
+.petty-upload-req { border: 1px solid var(--line, #e3e3e3); border-left: 4px solid var(--navy); border-radius: 10px; padding: 0.75rem; display: grid; gap: 0.5rem; }
+.petty-upload-req.has-problem { border-left-color: #c0392b; }
+.petty-upload-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.petty-upload-head .btn { margin-left: auto; }
+.petty-upload-items { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.petty-upload-items th { text-align: left; font-weight: 650; color: var(--navy); border-bottom: 2px solid var(--gold); padding: 0.25rem; }
+.petty-upload-items td { padding: 0.2rem 0.25rem; }
+.petty-upload-items input { width: 100%; min-width: 4rem; }
+.petty-upload-items td:first-child input { min-width: 10rem; }
+.petty-delete-card { border-top: 3px solid #c0392b; }
