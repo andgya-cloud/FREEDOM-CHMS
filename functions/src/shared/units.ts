@@ -40,15 +40,17 @@ const u = (code: string, name: string, kind: UnitKind, dept: UnitItem['dept'], s
 
 /** From the SEMESTER UNITS list, with credits from the Cohort 2 transcripts. */
 export const ADIA_UNITS: UnitItem[] = [
-  u('ICT 102', 'Information, Communication & Technology', 'unit', 'common', 1, 0.7),
+  // Andy, 2026-12-28 evening (1A-3A): ICT for everyone but IT, Semester 1; Critical Thinking in Semester 1;
+  // Basic Mathematics II for Food Production (Hospitality) only.
+  u('ICT 102', 'Information, Communication & Technology', 'unit', 'common', 1, 0.7, { skip: ['it'] }),
   u('COM 100', 'Communication Skills', 'unit', 'common', 1, 0.3),
   u('SBM 100', 'Simple Basic Mathematics I', 'unit', 'common', 1, 0.3),
   u('AFLT 100', 'Leadership Skills I', 'unit', 'common', 1, 0.3),
   u('BUS 100', 'Business Skills', 'unit', 'common', 2, 0.2),
   u('LIF 100', 'Life Skills', 'unit', 'common', 2, 0.2),
-  u('CCT 100', 'Creative & Critical Thinking', 'unit', 'common', 2, 0.3),
+  u('CCT 100', 'Creative & Critical Thinking', 'unit', 'common', 1, 0.3),
   u('AFLT 101', 'Leadership Skills II', 'unit', 'common', 2, 0.3),
-  u('SBM 101', 'Simple Basic Mathematics II', 'unit', 'common', 2, 0.3),
+  u('SBM 101', 'Simple Basic Mathematics II', 'unit', 'common', 2, 0.3, { only: ['hospitality'] }),
 
   // Andy's IT list (2026-12-28, 1A), in the order of his handwritten list for Cohort 4 (same day, 2A).
   u('COP 106', 'Fundamentals of Computing', 'unit', 'it', 1, null),
@@ -129,9 +131,8 @@ export const unitLabel = (x: Pick<UnitItem, 'name' | 'kind'>) => (x.kind === 'th
 export const unitTitle = (x: Pick<UnitItem, 'code' | 'name' | 'kind'>) => `${x.code} · ${unitLabel(x)}`;
 
 /**
- * Andy's changes of 2026-12-28 (1A 3A 4A) brought into a units list saved before them, where the saved
- * line is still as the documents had it: ICT 102 and SBM 101 for every department, COP 101 gone, and the
- * IT units under his names. A line the principal changed is kept as saved.
+ * Andy's changes of 2026-12-28 brought into a units list saved before them: COP 101 gone, the IT units under
+ * his names and in his order, and the latest rules for ICT 102, SBM 101 and CCT 100. Other lines stay as saved.
  */
 const RENAMED_IT: Record<string, [string, string]> = {
   'COP 102': ['Word Processing', 'Word Processor'],
@@ -145,8 +146,10 @@ export function updatedUnits(list: UnitItem[]): UnitItem[] {
   const same = (a?: string[], b?: string[]) => (a ?? []).join() === (b ?? []).join();
   const out = list.flatMap((x): UnitItem[] => {
     const code = normCode(x.code);
-    if (x.dept === 'common' && code === 'ICT 102' && same(x.skip, ['it'])) { const { skip: _s, ...rest } = x; return [rest]; }
-    if (x.dept === 'common' && code === 'SBM 101' && same(x.only, ['hospitality'])) { const { only: _o, ...rest } = x; return [rest]; }
+    // A saved list follows Andy's latest rules for these three common units (2026-12-28 evening).
+    if (x.dept === 'common' && code === 'ICT 102' && !x.only?.length && !same(x.skip, ['it'])) return [{ ...x, skip: ['it'] }];
+    if (x.dept === 'common' && code === 'SBM 101' && !x.skip?.length && !same(x.only, ['hospitality'])) return [{ ...x, only: ['hospitality'] }];
+    if (x.dept === 'common' && code === 'CCT 100' && x.semester === 2) return [{ ...x, semester: 1 }];
     if (x.dept === 'it' && code === 'COP 101' && x.name === 'Basic Computer Operation and File Management') return [];
     const r = x.dept === 'it' ? RENAMED_IT[code] : undefined;
     if (r && x.name === r[0]) return [{ ...x, name: r[1], was: [r[0]] }];

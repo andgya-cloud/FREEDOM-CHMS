@@ -24,11 +24,11 @@ describe('units list', () => {
 
   it('lists each department\'s units per semester with the right common units', () => {
     const it1 = unitsFor(ADIA_UNITS, 'it', 1).map((x) => x.code);
-    expect(it1).toEqual(['COP 106', 'COP 105', 'COP 104', 'COP 103', 'COP 102', 'ICT 102', 'COM 100', 'SBM 100', 'AFLT 100']);
+    expect(it1).toEqual(['COP 106', 'COP 105', 'COP 104', 'COP 103', 'COP 102', 'COM 100', 'SBM 100', 'AFLT 100', 'CCT 100']);
     expect(unitsFor(ADIA_UNITS, 'fashion', 1).map((x) => x.code)).toContain('ICT 102');
     expect(unitsFor(ADIA_UNITS, 'hospitality', 2).map((x) => x.code)).toContain('SBM 101');
-    expect(unitsFor(ADIA_UNITS, 'fashion', 2).map((x) => x.code)).toContain('SBM 101');
-    expect(unitsFor(ADIA_UNITS, 'it', 2).map((x) => x.code)).toEqual(['COP 107', 'COP 108', 'COP 109', 'COP 201', 'ATT 100', 'BUS 100', 'LIF 100', 'CCT 100', 'AFLT 101', 'SBM 101']);
+    expect(unitsFor(ADIA_UNITS, 'fashion', 2).map((x) => x.code)).not.toContain('SBM 101');
+    expect(unitsFor(ADIA_UNITS, 'it', 2).map((x) => x.code)).toEqual(['COP 107', 'COP 108', 'COP 109', 'COP 201', 'ATT 100', 'BUS 100', 'LIF 100', 'AFLT 101']);
     expect(normCode('cop-101')).toBe('COP 101');
     expect([guessUnitDept('ICT'), guessUnitDept('Fashion and Design'), guessUnitDept('Catering'), guessUnitDept('Beauty Therapy & Cosmetology'), guessUnitDept('Music')]).toEqual(['it', 'fashion', 'hospitality', 'cosmetology', null]);
     expect(unitDeptOf('x', 'Music', { x: 'it' })).toBe('it');
@@ -52,14 +52,13 @@ describe('units list', () => {
       sheet('t', 'Dress Making Theory', 'fd', 2, { f: 80 }), sheet('p', 'Dress Making Practical', 'fd', 2, { f: 60 }),
       sheet('m', 'Basic Mathematics', null, 2, { f: 10, h: 10 }),
     ];
-    // Simple Basic Mathematics II is for every department now (Andy, 2026-12-28, 4A); a units list that keeps
-    // it for Hospitality only still leaves it out of the others.
+    // Simple Basic Mathematics II is Food Production's (Hospitality) only (Andy, 2026-12-28 evening, 2A).
     const hospOnly = ADIA_UNITS.map((x) => (x.code === 'SBM 101' ? { ...x, only: ['hospitality' as const] } : x));
     const f = semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, unitContext(hospOnly, deptOf));
     expect(f).toMatchObject({ points: 62.07, weighted: true });
     expect(f.courses.map((c) => c.code)).toEqual(['DRS 103', 'DRS 104']);
     const ctx = unitContext(ADIA_UNITS, deptOf);
-    expect(semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx).courses.map((c) => [c.code, !!c.common])).toEqual([['DRS 103', false], ['DRS 104', false], ['SBM 101', true]]);
+    expect(semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx).courses.map((c) => [c.code, !!c.common])).toEqual([['DRS 103', false], ['DRS 104', false]]);
     const h = semesterFromSheets(sheets, { id: 'h', courseId: 'ctr' }, 2, 39, ctx);
     expect(h.courses.map((c) => c.code)).toEqual(['SBM 101']);
     // IT prints in Andy's order, its own units before the common ones, whatever order the sheets came in.
@@ -130,8 +129,11 @@ describe('units list', () => {
       { code: 'COP 102', name: 'Word Processing (MS Word)', kind: 'unit', dept: 'it', semester: 1, credit: null, hours: null },
     ];
     const out = unitsWithDefaults(old);
-    expect(out.find((x) => x.code === 'ICT 102')?.skip).toBeUndefined();
-    expect(out.find((x) => x.code === 'SBM 101')?.only).toBeUndefined();
+    // Andy's evening rules (1A-3A): ICT not for IT, Maths II for Hospitality only, Critical Thinking in Semester 1.
+    expect(out.find((x) => x.code === 'ICT 102')?.skip).toEqual(['it']);
+    expect(out.find((x) => x.code === 'SBM 101')?.only).toEqual(['hospitality']);
+    const open = unitsWithDefaults([{ ...old[0], skip: undefined }, { ...old[1], only: undefined }, { code: 'CCT 100', name: 'Creative & Critical Thinking', kind: 'unit', dept: 'common', semester: 2, credit: 0.3, hours: null }]);
+    expect([open[0].skip, open[1].only, open[2].semester]).toEqual([['it'], ['hospitality'], 1]);
     expect(out.some((x) => x.code === 'COP 101')).toBe(false);
     expect(out.find((x) => x.code === 'COP 109')).toMatchObject({ name: 'Internet, Networking and Web Development', credit: 1.8 });
     // A name the principal changed stays as saved.
@@ -150,5 +152,10 @@ describe('units list', () => {
     expect(out[1].name).toBe('Operating Systems');
     const extra = [...saved, { code: 'COP 300', name: 'Extra', kind: 'unit', dept: 'it', semester: 2, credit: null, hours: null }];
     expect(unitsWithDefaults(extra).filter((x) => x.dept === 'it')[0].code).toBe('ATT 100');
+  });
+  it('finds Cohort 4\'s extra common sheets for Tidy up (Andy, 2026-12-28 evening)', () => {
+    const sh = (id: string, courseName: string, semester: number, hasMarks = false) => ({ id, courseName, courseId: null, semester, hasMarks });
+    const list = [sh('a', 'Critical Thinking', 1), sh('b', 'Critical Thinking', 2), sh('c', 'ICT Skills', 1), sh('d', 'ICT Skills', 2), sh('e', 'Simple Basic Mathematics I', 1), sh('f', 'Basic Mathematics', 2), sh('g', 'Basic Mathematics', 2, true)];
+    expect(sheetsThatDontFit(list, ADIA_UNITS, () => null).map((m) => [m.sheet.id, m.problem.kind])).toEqual([['f', 'duplicate'], ['b', 'duplicate'], ['d', 'duplicate']]);
   });
 });

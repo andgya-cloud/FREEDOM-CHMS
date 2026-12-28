@@ -30,7 +30,7 @@ import { examNoticeText, type ExamNoticeKind } from '../../../functions/src/shar
 import { bandsText, marksSheetPdf, resultSlipsPdf } from '../../lib/examPdf';
 import { MarksUpload, ResultsAndTranscripts, ResultsUpload } from './ExamResults';
 import { UnitsSetup } from './UnitsSetup';
-import { UNIT_DEPTS, UNIT_DEPT_NAMES, normCode, settingsUnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
+import { UNIT_DEPTS, UNIT_DEPT_NAMES, normCode, settingsUnitContext, sheetsThatDontFit, type SheetForUnit, type UnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
 import { departmentHead } from '../../../functions/src/shared/transcriptNotes';
 import { ExamRegisterView, TranscriptsView } from './ExamRegister';
 import { DeptTranscripts, useHeadedDepartment } from './DeptTranscripts';
@@ -43,7 +43,7 @@ import { toCsv } from '../../lib/analytics';
 import { ColumnChart, CsvButton, Donut, Gauge, KpiCard, KpiRow, Panel } from '../../components/charts';
 import {
   ADIA_BANDS, buildExamReport, departmentSummary, EXAM_COMPONENTS, EXAM_COMPONENT_LABELS, gradeFor, isLocked, markProblem, markText, parseMark, scopeKey, sheetProgress, unitTotal,
-  usedComponents, weightsProblem,
+  mergedMarks, usedComponents, weightsProblem,
   type ExamComponent, type ExamSettings, type ExamSheetStatus, type ExamStudent, type ExamWeights, type GradeBand,
 } from '../../../functions/src/shared/exams';
 import { studentAttendance } from '../../../functions/src/shared/school';
@@ -103,9 +103,13 @@ function useCohorts(org: Organization) {
   return { s, cohorts, order, info, studentsOf, allStudents, attendance };
 }
 
-const rosterFor = (students: ExamStudent[], courseId: string | null) =>
-  (courseId == null ? students : students.filter((x) => x.courseId === courseId)).sort((a, b) => a.name.localeCompare(b.name));
-const programmeOf = (courseId: string | null, courseName: (id: string) => string) => (courseId == null ? 'Common courses' : courseName(courseId) || 'Department');
+/**
+ * Who is on a marks sheet. A common unit lists only the departments that take it (Andy, 2026-12-28, 3A: ICT
+ * leaves IT out, Basic Mathematics II is Food Production's), once the sheet and the units list are given.
+ */
+const rosterFor = (students: ExamStudent[], courseId: string | null, sh?: SheetForUnit, ctx?: UnitContext) =>
+  (courseId == null ? students.filter((x) => !sh || !ctx || ctx.counts(sh, x.courseId)) : students.filter((x) => x.courseId === courseId)).sort((a, b) => a.name.localeCompare(b.name));
+const programmeOf = (courseId: string | null, courseName: (id: string) => string) => (courseId == null ? 'Common Courses' : courseName(courseId) || 'Department');
 /**
  * A common course goes to a lecturer with "Common courses" ticked (Andy, 2026-10-28, 5A), or to the principal
  * or the pastor, who may teach one themselves (Andy teaches Leadership); other courses to anyone who marks.
@@ -395,7 +399,7 @@ function departmentsOf<T extends { courseId: string | null }>(items: T[], course
   const known = new Set(courses.map((c) => c.id));
   return [
     ...courses.map((c) => ({ id: c.id as string | null, name: c.name, items: items.filter((x) => x.courseId === c.id) })),
-    { id: null, name: 'Common courses', items: items.filter((x) => x.courseId == null) },
+    { id: null, name: 'Common Courses', items: items.filter((x) => x.courseId == null) },
     { id: 'other', name: 'Other', items: items.filter((x) => x.courseId != null && !known.has(x.courseId)) },
   ].filter((g) => g.items.length > 0);
 }
@@ -447,9 +451,13 @@ function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: 
         // A department's units are one course (Andy, 2026-12-28: "consolidate them into one"): its card opens
         // to the units in the units-list order, each still with its own marks.
         const deptIds = [...new Set(here.filter((s) => s.courseId != null && unitDeptOf(s.courseId, courseName(s.courseId), settings.unitDepartments)).map((s) => s.courseId!))];
-        const single = here.filter((s) => !(s.courseId != null && deptIds.includes(s.courseId)));
+        const uctx = settingsUnitContext(settings, courseName);
+        const single = here.filter((s) => s.courseId != null && !deptIds.includes(s.courseId));
+        // All common units under one title, Common Courses (Andy, 2026-12-28 evening), by semester and list order.
+        const commonAt = (sh: ExamSheetRow) => { const u = uctx.unitOf(sh, ''); const i = u && uctx.order ? uctx.order(u) : -1; return i < 0 ? 999 : i; };
+        const commons = here.filter((s) => s.courseId == null).sort((x, y) => (x.semester ?? 9) - (y.semester ?? 9) || commonAt(x) - commonAt(y) || x.courseName.localeCompare(y.courseName));
         const card = (sh: ExamSheetRow, label?: string) => {
-          const roster = rosterFor(students, sh.courseId);
+          const roster = rosterFor(students, sh.courseId, sh, uctx);
           const pctDone = sheetProgress(sh, roster.map((x) => x.id));
           return (
             <Link to={`${BASE}/sheet/${sh.id}`} className="exam-card">
@@ -485,6 +493,14 @@ function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: 
                 </details>
               );
             })}
+            {commons.length > 0 && (
+              <details className="card stack exam-dept-course" open>
+                <summary><strong>Common Courses</strong><span className="muted small"> · {commons.length} {commons.length === 1 ? 'unit' : 'units'}</span></summary>
+                <ol className="exam-cards exam-unit-cards">
+                  {commons.map((sh, i) => <li key={sh.id}>{card(sh, `${i + 1}. ${uctx.unitOf(sh, '')?.name || sh.courseName || 'Untitled unit'}`)}</li>)}
+                </ol>
+              </details>
+            )}
             {single.length > 0 && (
               <ul className="exam-cards">
                 {single.map((sh) => <li key={sh.id}>{card(sh)}</li>)}
@@ -642,7 +658,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
   if (!sheets.length) {
     return closed ? <p className="muted">No courses were set up for {cohort}.</p> : <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} first onSetup={onSetup} />;
   }
-  const alphonse = <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} courses={courses} />;
+  const alphonse = <><TidyCommon org={org} cohort={cohort} closed={closed} sheets={sheets} courses={courses} /><AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} courses={courses} /></>;
   const count = (st: string) => sheets.filter((x) => x.status === st).length;
   const waiting = count('submitted');
   const asks = sheets.filter((x) => x.changeRequest).length;
@@ -654,7 +670,8 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
     const when = l ? ` ${EXAM_COMPONENT_LABELS[l.component]} was due on ${dayMonthYear(l.due)}, ${l.daysLate} ${l.daysLate === 1 ? 'day' : 'days'} ago.` : '';
     return waLink(phoneOf(sh.ownerUid), `Hello ${sh.teacherName}, a reminder from ADIA: your ${sh.courseName} marks for ${cohort} are ${pctDone}% entered.${when} Please key in the rest and send each paper in Insight-IQ, Exam Records. Thank you.`);
   };
-  const rows = sheets.map((sh) => ({ courseId: sh.courseId ?? null, sh, pct: sheetProgress(sh, rosterFor(students, sh.courseId).map((x) => x.id)) }))
+  const uctx = settingsUnitContext(settings, (id) => courses.find((c) => c.id === id)?.name ?? '');
+  const rows = sheets.map((sh) => ({ courseId: sh.courseId ?? null, sh, pct: sheetProgress(sh, rosterFor(students, sh.courseId, sh, uctx).map((x) => x.id)) }))
     .sort((x, y) => Number(!!y.sh.changeRequest) - Number(!!x.sh.changeRequest) || (STATUS_ORDER[x.sh.status] ?? 1) - (STATUS_ORDER[y.sh.status] ?? 1) || (x.sh.semester ?? 9) - (y.sh.semester ?? 9) || x.sh.courseName.localeCompare(y.sh.courseName));
   const oneCommon = commonDeptName(dept);
   const groups = departmentsOf(rows, courses)
@@ -819,6 +836,49 @@ function NewCohortCourses({ org, cohort, sheets, courses, courseList, first, onS
  */
 const ALPHONSE_UNITS = ['ICT 102', 'SBM 100', 'SBM 101', 'CCT 100'];
 const ALPHONSE = ['Alphonse Nyaoro', 'A.O. Nyaoro', 'Alphonse'];
+/**
+ * One "Tidy up" for a cohort's common units (Andy, 2026-12-28 evening, 4A): a sheet in the wrong semester
+ * moves (marks kept); a second sheet of a unit is removed only while it has no marks. One with marks stays
+ * listed for the principal to decide.
+ */
+function TidyCommon({ org, cohort, closed, sheets, courses }: { org: Organization; cohort: string; closed: boolean; sheets: ExamSheetRow[]; courses: { id: string; name: string }[] }) {
+  const a = useExamAccess();
+  const toast = useToast();
+  const { settings } = useExamSettings(org.id);
+  const [busy, setBusy] = useState(false);
+  if (closed || !a.canManage) return null;
+  const units = unitsWithDefaults(settings.units);
+  const marked = (sh: ExamSheetRow) => Object.values(mergedMarks(sh as unknown as Parameters<typeof mergedMarks>[0])).some((m) => m && Object.values(m).some((v) => v != null));
+  const common = sheets.filter((sh) => sh.courseId == null);
+  const misfits = sheetsThatDontFit(common.map((sh) => ({ ...sh, hasMarks: marked(sh) })), units, (id) => unitDeptOf(id, courses.find((c) => c.id === id)?.name ?? '', settings.unitDepartments))
+    .filter((m) => m.problem.kind !== 'unmatched');
+  if (!misfits.length) return null;
+  const kept = misfits.filter((m) => m.problem.kind === 'duplicate' && m.sheet.hasMarks);
+  const work = misfits.filter((m) => !(m.problem.kind === 'duplicate' && m.sheet.hasMarks));
+  const sem = (n: number | null | undefined) => (n ? `Semester ${n}` : 'no semester');
+  function run() {
+    setBusy(true);
+    try {
+      for (const { sheet, problem } of work) {
+        if (problem.kind === 'semester') saveExamSheetDetails(org.id, sheet.id, { semester: problem.to, unitCode: problem.unit.code }).catch((err) => toast.show(friendlyError(err)));
+        else if (problem.kind === 'duplicate') deleteExamSheet(org.id, sheet.id).catch((err) => toast.show(friendlyError(err)));
+      }
+      void logExam(org.id, { action: 'setup', cohort, sheetId: null, detail: `Tidied the common courses: ${work.map(({ sheet, problem }) => `${sheet.courseName} ${sem(sheet.semester)} ${problem.kind === 'semester' ? `moved to Semester ${problem.to}` : 'removed'}`).join('; ')}`.slice(0, 500), byName: a.myName });
+      toast.show(`Common courses tidied for ${cohort}.`);
+    } finally { setBusy(false); }
+  }
+  return (
+    <section className="card stack">
+      <h2>Tidy up the common courses · {cohort}</h2>
+      <ul className="small">
+        {work.map(({ sheet, problem }) => <li key={sheet.id}>{sheet.courseName}, {sem(sheet.semester)}: {problem.kind === 'semester' ? `moves to Semester ${problem.to} (marks kept)` : 'removed, it is a second copy with no marks'}</li>)}
+        {kept.map(({ sheet }) => <li key={sheet.id}>{sheet.courseName}, {sem(sheet.semester)}: a second copy, but it has marks, so it stays. Remove it in Setup › Courses if it isn't needed.</li>)}
+      </ul>
+      {work.length > 0 && <button type="button" className="btn btn-primary align-start" disabled={busy} onClick={run}>Tidy up</button>}
+    </section>
+  );
+}
+
 function AlphonseUnits({ org, cohort, closed, sheets, courses }: { org: Organization; cohort: string; closed: boolean; sheets: ExamSheetRow[]; courses: { id: string; name: string }[] }) {
   const a = useExamAccess();
   const toast = useToast();
@@ -858,7 +918,7 @@ function AlphonseUnits({ org, cohort, closed, sheets, courses }: { org: Organiza
   return (
     <section className="card stack">
       <h2>{tutor.name}'s units · {cohort}</h2>
-      <p className="muted small">He teaches the common units below for every student, and the Information Technology units. Until they are his, they don't show in his classes.</p>
+      <p className="muted small">He teaches the common units below and the Information Technology units. Until they are his, they don't show in his classes.</p>
       <ul className="small">
         {todo.map((x) => <li key={`${x.courseId}|${unitKey(x.u)}`}>{x.u.code} · {unitLabel(x.u)} · Semester {x.u.semester === 1 ? 'I' : 'II'}{x.courseId ? ` · ${x.where}` : ''}: {x.create ? 'not set up yet' : `now with ${x.give.map((sh) => sh.teacherName || sh.ownerName || 'no one').join(', ')}`}</li>)}
       </ul>
@@ -1648,7 +1708,7 @@ function SheetEditor({ org }: { org: Organization }) {
   if (!a.canMark) return <div className="page narrow"><h1>Marks sheet</h1><p>Exam Records are for trainers and the principal.</p></div>;
   if (!sheet) return <div className="page narrow"><h1>Marks sheet</h1><p className="muted">{loading ? 'Loading…' : 'This class was not found.'}</p><Link to={BASE}>Back to Exam Records</Link></div>;
 
-  const roster = rosterFor(studentsOf(sheet.cohort), sheet.courseId);
+  const roster = rosterFor(studentsOf(sheet.cohort), sheet.courseId, sheet, settingsUnitContext(settings, s.courseName));
   const isOwner = sheet.ownerUid === a.uid;
   // A graduated cohort is closed: nobody changes its marks until it is reopened (Andy, 2026-10-25).
   const closed = byName[sheet.cohort]?.closed === true;
