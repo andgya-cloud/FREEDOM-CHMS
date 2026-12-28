@@ -427,6 +427,7 @@ function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: 
   const today = localDateKey(new Date(), org.timeZone);
   const { profile } = useAuth();
   const departments = profile?.roleId === TRAINER_ROLE_ID ? profile.trainerCourseIds ?? [] : null;
+  const { settings } = useExamSettings(org.id);
   // A graduated (closed) cohort drops off the trainer's list (Andy, 2026-10-25), and so does any course outside their department (Andy, 2026-10-28).
   const sheets = mine.filter((sh) => byName[sh.cohort]?.closed !== true && (!departments || sh.courseId == null || departments.includes(sh.courseId)));
   const cohorts = [...new Set(sheets.map((s) => s.cohort))];
@@ -442,28 +443,53 @@ function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: 
       <p className="muted">Tap a class to key in marks or upload them from Excel. When a CAT's marks are in, send it to the principal; it locks.</p>
       {sheets.length === 0 ? <p className="muted">{loading ? 'Loading…' : 'No classes yet. The principal sets up the courses and gives each one to its trainer; yours will show here.'}</p> : cohorts.map((c) => {
         const students = studentsOf(c);
+        const here = sheets.filter((s) => s.cohort === c);
+        // A department's units are one course (Andy, 2026-12-28: "consolidate them into one"): its card opens
+        // to the units in the units-list order, each still with its own marks.
+        const deptIds = [...new Set(here.filter((s) => s.courseId != null && unitDeptOf(s.courseId, courseName(s.courseId), settings.unitDepartments)).map((s) => s.courseId!))];
+        const single = here.filter((s) => !(s.courseId != null && deptIds.includes(s.courseId)));
+        const card = (sh: ExamSheetRow, label?: string) => {
+          const roster = rosterFor(students, sh.courseId);
+          const pctDone = sheetProgress(sh, roster.map((x) => x.id));
+          return (
+            <Link to={`${BASE}/sheet/${sh.id}`} className="exam-card">
+              <span className="exam-card-head"><strong>{label ?? sh.courseName ?? 'Untitled course'}</strong><StatusPill status={sh.status} /></span>
+              <span className="muted small">{programmeOf(sh.courseId, courseName)} · {semesterText(sh.semester)} · {roster.length} students</span>
+              <span className="exam-bar"><span style={{ width: `${pctDone}%` }} className={pctDone >= 100 ? 'done' : ''} /></span>
+              <span className="muted small">{pctDone}% of marks entered{sentText(sh)}</span>
+              {(() => { const d = nextDue(sh, byName[sh.cohort]?.deadlines, today); return d && <span className={`small${d.daysLate > 0 ? ' up-bad' : ' muted'}`}>{dueText(d)}</span>; })()}
+              {sh.changeRequest && <span className="small up-bad">Waiting for the principal to unlock {EXAM_COMPONENT_LABELS[sh.changeRequest.component]}</span>}
+              {sh.status === 'draft' && sh.returnNote && <span className="small up-bad">Sent back: {sh.returnNote}</span>}
+            </Link>
+          );
+        };
         return (
           <section key={c} className="stack">
             <h2>{c}</h2>
-            <ul className="exam-cards">
-              {sheets.filter((s) => s.cohort === c).map((sh) => {
-                const roster = rosterFor(students, sh.courseId);
-                const pctDone = sheetProgress(sh, roster.map((x) => x.id));
-                return (
-                  <li key={sh.id}>
-                    <Link to={`${BASE}/sheet/${sh.id}`} className="exam-card">
-                      <span className="exam-card-head"><strong>{sh.courseName || 'Untitled course'}</strong><StatusPill status={sh.status} /></span>
-                      <span className="muted small">{programmeOf(sh.courseId, courseName)} · {semesterText(sh.semester)} · {roster.length} students</span>
-                      <span className="exam-bar"><span style={{ width: `${pctDone}%` }} className={pctDone >= 100 ? 'done' : ''} /></span>
-                      <span className="muted small">{pctDone}% of marks entered{sentText(sh)}</span>
-                      {(() => { const d = nextDue(sh, byName[sh.cohort]?.deadlines, today); return d && <span className={`small${d.daysLate > 0 ? ' up-bad' : ' muted'}`}>{dueText(d)}</span>; })()}
-                      {sh.changeRequest && <span className="small up-bad">Waiting for the principal to unlock {EXAM_COMPONENT_LABELS[sh.changeRequest.component]}</span>}
-                      {sh.status === 'draft' && sh.returnNote && <span className="small up-bad">Sent back: {sh.returnNote}</span>}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            {deptIds.map((id) => {
+              const dept = unitDeptOf(id, courseName(id), settings.unitDepartments)!;
+              const list = unitsWithDefaults(settings.units).filter((u) => u.dept === dept);
+              const ctx = settingsUnitContext(settings, courseName);
+              const mine = here.filter((s) => s.courseId === id);
+              const at = (sh: ExamSheetRow) => { const u = ctx.unitOf(sh, id); const i = u ? list.findIndex((x) => unitKey(x) === unitKey(u)) : -1; return i < 0 ? 999 : i; };
+              const ordered = [...mine].sort((x, y) => at(x) - at(y) || (x.semester ?? 9) - (y.semester ?? 9));
+              const att = list.find((u) => u.kind === 'attachment');
+              const done = ordered.filter((sh) => sheetProgress(sh, rosterFor(students, id).map((x) => x.id)) >= 100).length;
+              return (
+                <details key={id} className="card stack exam-dept-course" open>
+                  <summary><strong>{UNIT_DEPT_NAMES[dept]}</strong><span className="muted small"> · {courseName(id)} · {ordered.length + (att ? 1 : 0)} units · {done} of {ordered.length} fully marked</span></summary>
+                  <ol className="exam-cards exam-unit-cards">
+                    {ordered.map((sh, i) => <li key={sh.id}>{card(sh, `${i + 1}. ${sh.courseName || 'Untitled unit'}`)}</li>)}
+                    {att && <li><div className="exam-card"><span className="exam-card-head"><strong>{ordered.length + 1}. {att.name}</strong></span><span className="muted small">Semester {att.semester} · marked on the Attachment page</span></div></li>}
+                  </ol>
+                </details>
+              );
+            })}
+            {single.length > 0 && (
+              <ul className="exam-cards">
+                {single.map((sh) => <li key={sh.id}>{card(sh)}</li>)}
+              </ul>
+            )}
           </section>
         );
       })}

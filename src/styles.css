@@ -976,6 +976,8 @@ a.kpi:hover { border-color: var(--primary); }
 .exam-weights { max-width: 420px; }
 .exam-print-head { text-align: center; margin-bottom: 8px; }
 .exam-cards > li { display: grid; }
+.exam-dept-course > summary { cursor: pointer; list-style: revert; }
+.exam-unit-cards { margin-top: 10px; }
 .page.narrow.wide-table { max-width: 1100px; }
 .cohort-group > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; list-style-position: inside; }
 .cohort-group > summary .cohort-name { font-weight: 700; font-size: 1.1rem; }
