@@ -17,6 +17,8 @@ describe('units list', () => {
     expect([honoursFor(79), honoursFor(78.9), honoursFor(59), honoursFor(39), honoursFor(38.9)]).toEqual(['Distinction', 'Credit', 'Credit', 'Pass', 'Fail']);
     const old = examSettingsWithDefaults({ bands: [{ min: 79, grade: 'Distinction', remark: '' }, { min: 59.01, grade: 'Credit', remark: '' }, { min: 39, grade: 'Pass', remark: '' }, { min: 0, grade: 'Fail', remark: '' }] });
     expect(old.bands.map((b) => b.grade)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(examSettingsWithDefaults({ passMark: 70 }).passMark).toBe(39);
+    expect(examSettingsWithDefaults({ passMark: 50 }).passMark).toBe(50);
     expect(finalResult(70, 80, DEFAULT_EXAM_SETTINGS)).toMatchObject({ final: 75, grade: 'Credit', letter: 'B' });
   });
 

@@ -615,7 +615,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
   if (!sheets.length) {
     return closed ? <p className="muted">No courses were set up for {cohort}.</p> : <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} first onSetup={onSetup} />;
   }
-  const alphonse = <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} />;
+  const alphonse = <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} courses={courses} />;
   const count = (st: string) => sheets.filter((x) => x.status === st).length;
   const waiting = count('submitted');
   const asks = sheets.filter((x) => x.changeRequest).length;
@@ -777,14 +777,15 @@ function NewCohortCourses({ org, cohort, sheets, courses, courseList, first, onS
 
 
 /**
- * Alphonse's common units (Andy, 2026-12-28, 4A "only for Alphonse courses"): ICT and Simple Basic Mathematics I
- * in Semester 1, Simple Basic Mathematics II and Creative & Critical Thinking in Semester 2, for every student.
- * In an open cohort, a unit with no marks sheet yet is created for him, and one given to someone else is
- * given to him; the marks already keyed in stay as they are.
+ * Alphonse's units (Andy, 2026-12-28, 4A "only for Alphonse courses"; later "include IT also", 1A 2A 3A):
+ * ICT and Simple Basic Mathematics I in Semester 1, Simple Basic Mathematics II and Creative & Critical
+ * Thinking in Semester 2 for every student, and every Information Technology unit except the Industrial
+ * Attachment (marked on the Attachment page). In an open cohort, a unit with no marks sheet yet is created
+ * for him, and one given to someone else is given to him; the marks already keyed in stay as they are.
  */
 const ALPHONSE_UNITS = ['ICT 102', 'SBM 100', 'SBM 101', 'CCT 100'];
 const ALPHONSE = ['Alphonse Nyaoro', 'A.O. Nyaoro', 'Alphonse'];
-function AlphonseUnits({ org, cohort, closed, sheets }: { org: Organization; cohort: string; closed: boolean; sheets: ExamSheetRow[] }) {
+function AlphonseUnits({ org, cohort, closed, sheets, courses }: { org: Organization; cohort: string; closed: boolean; sheets: ExamSheetRow[]; courses: { id: string; name: string }[] }) {
   const a = useExamAccess();
   const toast = useToast();
   const { settings } = useExamSettings(org.id);
@@ -792,12 +793,17 @@ function AlphonseUnits({ org, cohort, closed, sheets }: { org: Organization; coh
   const [busy, setBusy] = useState(false);
   const tutor = matchTutor(ALPHONSE, trainers);
   if (closed || !a.canManage || !tutor) return null;
-  const units = unitsWithDefaults(settings.units).filter((u) => u.dept === 'common' && ALPHONSE_UNITS.includes(normCode(u.code)));
-  const ctx = settingsUnitContext(settings, () => '');
-  const common = sheets.filter((sh) => sh.courseId == null);
-  const todo = units.map((u) => {
-    const mine = common.filter((sh) => { const x = ctx.unitOf(sh, ''); return !!x && unitKey(x) === unitKey(u); });
-    return { u, create: mine.length === 0, give: mine.filter((sh) => sh.ownerUid !== tutor.uid) };
+  const units = unitsWithDefaults(settings.units);
+  const ctx = settingsUnitContext(settings, (id) => courses.find((c) => c.id === id)?.name ?? '');
+  const itCourses = courses.filter((c) => unitDeptOf(c.id, c.name, settings.unitDepartments) === 'it');
+  // Each unit where it belongs: the common ones once (courseId null), the IT ones in each IT programme.
+  const wanted: { u: UnitItem; courseId: string | null; where: string }[] = [
+    ...units.filter((u) => u.dept === 'common' && ALPHONSE_UNITS.includes(normCode(u.code))).map((u) => ({ u, courseId: null, where: 'Common' })),
+    ...itCourses.flatMap((c) => units.filter((u) => u.dept === 'it' && u.kind !== 'attachment').map((u) => ({ u, courseId: c.id as string | null, where: c.name }))),
+  ];
+  const todo = wanted.map((w) => {
+    const mine = sheets.filter((sh) => (sh.courseId ?? null) === w.courseId && (() => { const x = ctx.unitOf(sh, sh.courseId ?? ''); return !!x && unitKey(x) === unitKey(w.u); })());
+    return { ...w, create: mine.length === 0, give: mine.filter((sh) => sh.ownerUid !== tutor.uid) };
   }).filter((x) => x.create || x.give.length);
   if (!todo.length) return null;
   function run() {
@@ -806,21 +812,21 @@ function AlphonseUnits({ org, cohort, closed, sheets }: { org: Organization; coh
     try {
       for (const x of todo) {
         if (x.create) {
-          createExamSheet(org.id, { cohort, courseId: null, courseName: unitLabel(x.u), teacherName: tutor.name.slice(0, 120), weights: settings.weights, ownerUid: tutor.uid, ownerName: tutor.name.slice(0, 120), semester: x.u.semester, unitCode: x.u.code })
+          createExamSheet(org.id, { cohort, courseId: x.courseId, courseName: unitLabel(x.u), teacherName: tutor.name.slice(0, 120), weights: settings.weights, ownerUid: tutor.uid, ownerName: tutor.name.slice(0, 120), semester: x.u.semester, unitCode: x.u.code })
             .synced.catch((err) => toast.show(friendlyError(err)));
         }
         for (const sh of x.give) saveExamSheetDetails(org.id, sh.id, { ownerUid: tutor.uid, ownerName: tutor.name.slice(0, 120), teacherName: tutor.name.slice(0, 120) }).catch((err) => toast.show(friendlyError(err)));
       }
       void logExam(org.id, { action: 'setup', cohort, sheetId: null, detail: `Alphonse's units given to ${tutor.name}: ${todo.map((x) => `${x.u.code}${x.create ? ' (new)' : ''}`).join(', ')}`.slice(0, 500), byName: a.myName });
-      toast.show(`${tutor.name} now has ${todo.length === 1 ? 'this unit' : 'these units'} in ${cohort}. Marks already keyed in are kept.`);
+      toast.show(`${tutor.name} now has ${todo.length === 1 ? 'this unit' : `these ${todo.length} units`} in ${cohort}. Marks already keyed in are kept.`);
     } finally { setBusy(false); }
   }
   return (
     <section className="card stack">
       <h2>{tutor.name}'s units · {cohort}</h2>
-      <p className="muted small">He teaches these for every student. Until they are his, they don't show in his classes.</p>
+      <p className="muted small">He teaches the common units below for every student, and the Information Technology units. Until they are his, they don't show in his classes.</p>
       <ul className="small">
-        {todo.map((x) => <li key={unitKey(x.u)}>{x.u.code} · {unitLabel(x.u)} · Semester {x.u.semester === 1 ? 'I' : 'II'}: {x.create ? 'not set up yet' : `now with ${x.give.map((sh) => sh.teacherName || sh.ownerName || 'no one').join(', ')}`}</li>)}
+        {todo.map((x) => <li key={`${x.courseId}|${unitKey(x.u)}`}>{x.u.code} · {unitLabel(x.u)} · Semester {x.u.semester === 1 ? 'I' : 'II'}{x.courseId ? ` · ${x.where}` : ''}: {x.create ? 'not set up yet' : `now with ${x.give.map((sh) => sh.teacherName || sh.ownerName || 'no one').join(', ')}`}</li>)}
       </ul>
       <button type="button" className="btn btn-primary align-start" disabled={busy} onClick={run}>Give them to {tutor.name}</button>
     </section>
@@ -1129,7 +1135,7 @@ function Setup({ org, cohort, cohorts, order, closed, info, sheets, students, co
         <select value={pick} onChange={(e) => onSection(e.target.value as Section)}>{sections.map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select>
       </label>
       {pick === 'courses' && <>
-        <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} />
+        <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} courses={courses} />
         {!closed && <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} />}
         <CourseSetup org={org} cohort={cohort} closed={closed} sheets={sheets} students={students} courses={courses} courseList={courseList} />
       </>}

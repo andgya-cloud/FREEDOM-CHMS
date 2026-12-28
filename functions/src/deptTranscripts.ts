@@ -1,6 +1,8 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { rebuildRoster } from './rosters.js';
 import { db, FieldValue, requireCaller, requireString } from './common.js';
-import { canAccessOrg } from './shared/permissions.js';
+import { canAccessOrg, TRAINER_ROLE_ID } from './shared/permissions.js';
 import { EXAM_COMPONENTS, examSettingsWithDefaults, mergedMarks, type ExamSettings, type StudentMarks } from './shared/exams.js';
 import { UNIT_DEPT_NAMES, unitDeptOf, type UnitDept } from './shared/units.js';
 import { studentAttendance, type ClassEvent, type ClassRecord } from './shared/school.js';
@@ -159,4 +161,35 @@ export const departmentTranscripts = onCall({ invoker: 'public', memory: '512MiB
     courses: courses.filter((c) => mineIds.includes(c.id)), intakes: intakes.filter((i) => i.name === cohort && mineIds.includes(i.courseId)).map((i) => ({ courseId: i.courseId, startDate: i.startDate })),
     students, sheets, results, attachments, nita, attendance, issued, notes,
   };
+});
+
+/**
+ * A Head of Department who is a Trainer gets their department ticked on their account (Andy, 2026-12-28, 4A):
+ * when the principal sets Alphonse as Head of Information Technology, the IT programmes join his departments,
+ * so the IT marks sheets and class lists show in his classes. Nothing is ever unticked here.
+ */
+export const headDepartmentTick = onDocumentWritten('organizations/{orgId}/examSettings/{settingId}', async (event) => {
+  const { orgId } = event.params;
+  const before = (event.data?.before.data()?.departmentHeadUids ?? {}) as Record<string, string>;
+  const after = (event.data?.after.data()?.departmentHeadUids ?? {}) as Record<string, string>;
+  const fresh = Object.entries(after).filter(([dept, uid]) => uid && before[dept] !== uid);
+  if (!fresh.length) return;
+  const settings = examSettingsWithDefaults(event.data?.after.data() as Partial<ExamSettings> | undefined);
+  const courses = (await db.collection(`organizations/${orgId}/courses`).get()).docs.filter(live).map((d) => ({ id: d.id, name: String(d.get('name') ?? '') }));
+  for (const [dept, uid] of fresh) {
+    const ref = db.doc(`users/${uid}`);
+    const user = await ref.get();
+    if (!user.exists || user.get('roleId') !== TRAINER_ROLE_ID) continue;
+    const mine = courses.filter((c) => unitDeptOf(c.id, c.name, settings.unitDepartments) === dept);
+    const had = (user.get('trainerCourseIds') as string[] | undefined) ?? [];
+    const add = mine.filter((c) => !had.includes(c.id));
+    if (!add.length) continue;
+    const classes = (user.get('registerClasses') as string[] | undefined) ?? [];
+    await ref.update({
+      trainerCourseIds: [...had, ...add.map((c) => c.id)].slice(0, 10),
+      registerClasses: [...new Set([...classes, ...add.map((c) => c.name).filter(Boolean)])],
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    for (const c of add) await rebuildRoster(orgId, c.id);
+  }
 });

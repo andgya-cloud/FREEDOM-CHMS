@@ -160,7 +160,9 @@ export function examSettingsWithDefaults(raw: Partial<ExamSettings> | null | und
   const s = { ...DEFAULT_EXAM_SETTINGS, ...(raw ?? {}) };
   const bands = Array.isArray(s.bands) && s.bands.length && !isOldBands(s.bands) ? [...s.bands].sort((a, b) => b.min - a.min) : DEFAULT_EXAM_SETTINGS.bands;
   const weights = s.weights && EXAM_COMPONENTS.every((c) => s.weights[c] && typeof s.weights[c].max === 'number') ? s.weights : DEFAULT_EXAM_WEIGHTS;
-  return { ...s, bands, weights };
+  // The old pass mark of 70, left from before ADIA's A to E grades, is D's 39 (Andy, 2026-12-28, 5A).
+  const passMark = s.passMark === 70 && bands.some((b) => b.grade === 'D' && b.min === 39) ? 39 : s.passMark;
+  return { ...s, passMark, bands, weights };
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
