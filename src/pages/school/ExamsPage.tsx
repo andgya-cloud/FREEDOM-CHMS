@@ -30,9 +30,10 @@ import { examNoticeText, type ExamNoticeKind } from '../../../functions/src/shar
 import { bandsText, marksSheetPdf, resultSlipsPdf } from '../../lib/examPdf';
 import { MarksUpload, ResultsAndTranscripts, ResultsUpload } from './ExamResults';
 import { UnitsSetup } from './UnitsSetup';
-import { UNIT_DEPTS, UNIT_DEPT_NAMES, settingsUnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
+import { UNIT_DEPTS, UNIT_DEPT_NAMES, normCode, settingsUnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
 import { departmentHead } from '../../../functions/src/shared/transcriptNotes';
 import { ExamRegisterView, TranscriptsView } from './ExamRegister';
+import { DeptTranscripts, useHeadedDepartment } from './DeptTranscripts';
 import { NitaBoard } from './NitaResults';
 import { TIMETABLE_COMMON_COURSES, commonCourseOf, commonDeptId, commonDeptName } from '../../../functions/src/shared/timetable';
 import { GraduationBoard } from './GraduationPage';
@@ -46,7 +47,7 @@ import {
   type ExamComponent, type ExamSettings, type ExamSheetStatus, type ExamStudent, type ExamWeights, type GradeBand,
 } from '../../../functions/src/shared/exams';
 import { studentAttendance } from '../../../functions/src/shared/school';
-import { commonFinal } from '../../../functions/src/shared/commonCourses';
+import { commonFinal, matchTutor } from '../../../functions/src/shared/commonCourses';
 import { StudentFinder, useStudentFinder } from '../../components/StudentFinder';
 import { MyCommonCourses } from '../attendance/CommonCourses';
 import { localDateKey } from '../../../functions/src/shared/datetime';
@@ -143,9 +144,22 @@ function Exams({ org }: { org: Organization }) {
   // "Cohort 1 · Class of 2025" on printouts, slips and transcripts, so each graduating class is dated.
   const label = choice?.graduationDate ? `${cohort} · ${classOf(choice.graduationDate)}` : cohort;
   const canStart = can('settings.manage') || can('school.manage');
+  const headOf = useHeadedDepartment(org.id, a.uid);
 
   if (!a.canMark) return <div className="page narrow"><h1>Exam Records</h1><p>Exam Records are for trainers and the principal. Ask Mr Andrew to tick it for your account.</p></div>;
-  if (!a.canManage) return <MyClasses org={org} studentsOf={studentsOf} allStudents={allStudents} courseName={s.courseName} />;
+  if (!a.canManage) {
+    // A Head of Department makes their own department's transcripts (Andy, 2026-12-28, 8A).
+    if (view === 'transcripts' && headOf) {
+      return (
+        <div className="page narrow exams">
+          <p className="no-print"><Link to={BASE}>← My classes</Link></p>
+          <div className="page-head"><h1>Transcripts</h1></div>
+          <DeptTranscripts org={org} />
+        </div>
+      );
+    }
+    return <MyClasses org={org} studentsOf={studentsOf} allStudents={allStudents} courseName={s.courseName} headOf={headOf} />;
+  }
   const sub = view === 'student' ? 'Student' : '';
   // One row of sections (Andy, 2026-11-19): the three new ones sit beside Results and Setup.
   const SECTIONS: [View, string][] = [['home', 'Courses'], ['results', 'Results'], ['register', 'Exam register'], ['nita', 'NITA results'], ['transcripts', 'Transcripts'], ['graduation', 'Graduation'], ['classes', 'Class timetable'], ['exams', 'Exam timetable'], ['setup', 'Setup']];
@@ -407,7 +421,7 @@ function StatusPill({ status }: { status: ExamSheetStatus | string }) {
 
 /* ---------- the trainer's screen ---------- */
 
-function MyClasses({ org, studentsOf, allStudents, courseName }: { org: Organization; studentsOf: (cohort: string) => ExamStudent[]; allStudents: PastStudent[]; courseName: (id: string) => string }) {
+function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: Organization; studentsOf: (cohort: string) => ExamStudent[]; allStudents: PastStudent[]; courseName: (id: string) => string; headOf: string | null }) {
   const { sheets: mine, loading } = useMyExamSheets(org.id);
   const { byName } = useExamCohorts(org.id);
   const today = localDateKey(new Date(), org.timeZone);
@@ -420,6 +434,9 @@ function MyClasses({ org, studentsOf, allStudents, courseName }: { org: Organiza
     <div className="page narrow exams">
       {departments && <Greeting />}
       <div className="page-head"><h1>My classes</h1></div>
+      {headOf && (headOf in UNIT_DEPT_NAMES) && (
+        <Link to={`${BASE}?view=transcripts`} className="btn btn-gold align-start">Transcripts · {UNIT_DEPT_NAMES[headOf as keyof typeof UNIT_DEPT_NAMES]}</Link>
+      )}
       <MyCommonCourses orgId={org.id} />
       {departments && departments.length === 0 && <div className="notice">Your department hasn't been set yet. Ask Mr Andrew to set it on your account; your students and classes then show here.</div>}
       <p className="muted">Tap a class to key in marks or upload them from Excel. When a CAT's marks are in, send it to the principal; it locks.</p>
@@ -598,6 +615,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
   if (!sheets.length) {
     return closed ? <p className="muted">No courses were set up for {cohort}.</p> : <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} first onSetup={onSetup} />;
   }
+  const alphonse = <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} />;
   const count = (st: string) => sheets.filter((x) => x.status === st).length;
   const waiting = count('submitted');
   const asks = sheets.filter((x) => x.changeRequest).length;
@@ -625,6 +643,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
         {asks > 0 && <> · <strong className="up-bad">{asks} asking to change marks</strong></>}
         {late > 0 && <> · <strong className="up-bad">{late} late</strong></>}
       </p>
+      {alphonse}
       {groups.length === 0 && <p className="muted">No courses in this department for {cohort}.</p>}
       {groups.map((g) => {
         const done = g.items.filter((r) => r.sh.status === 'approved').length;
@@ -752,6 +771,58 @@ function NewCohortCourses({ org, cohort, sheets, courses, courseList, first, onS
       ))}
       {!loading && trainers.length === 0 && <p className="small muted">No trainers yet. The Director creates each trainer's account under Settings, Staff accounts, with the role Trainer.</p>}
       <button type="button" className="btn btn-primary align-start" disabled={!ready.length} onClick={create}>Create {ready.length} {ready.length === 1 ? 'course' : 'courses'}</button>
+    </section>
+  );
+}
+
+
+/**
+ * Alphonse's common units (Andy, 2026-12-28, 4A "only for Alphonse courses"): ICT and Simple Basic Mathematics I
+ * in Semester 1, Simple Basic Mathematics II and Creative & Critical Thinking in Semester 2, for every student.
+ * In an open cohort, a unit with no marks sheet yet is created for him, and one given to someone else is
+ * given to him; the marks already keyed in stay as they are.
+ */
+const ALPHONSE_UNITS = ['ICT 102', 'SBM 100', 'SBM 101', 'CCT 100'];
+const ALPHONSE = ['Alphonse Nyaoro', 'A.O. Nyaoro', 'Alphonse'];
+function AlphonseUnits({ org, cohort, closed, sheets }: { org: Organization; cohort: string; closed: boolean; sheets: ExamSheetRow[] }) {
+  const a = useExamAccess();
+  const toast = useToast();
+  const { settings } = useExamSettings(org.id);
+  const { trainers } = useExamTrainers(org.id);
+  const [busy, setBusy] = useState(false);
+  const tutor = matchTutor(ALPHONSE, trainers);
+  if (closed || !a.canManage || !tutor) return null;
+  const units = unitsWithDefaults(settings.units).filter((u) => u.dept === 'common' && ALPHONSE_UNITS.includes(normCode(u.code)));
+  const ctx = settingsUnitContext(settings, () => '');
+  const common = sheets.filter((sh) => sh.courseId == null);
+  const todo = units.map((u) => {
+    const mine = common.filter((sh) => { const x = ctx.unitOf(sh, ''); return !!x && unitKey(x) === unitKey(u); });
+    return { u, create: mine.length === 0, give: mine.filter((sh) => sh.ownerUid !== tutor.uid) };
+  }).filter((x) => x.create || x.give.length);
+  if (!todo.length) return null;
+  function run() {
+    if (!tutor) return;
+    setBusy(true);
+    try {
+      for (const x of todo) {
+        if (x.create) {
+          createExamSheet(org.id, { cohort, courseId: null, courseName: unitLabel(x.u), teacherName: tutor.name.slice(0, 120), weights: settings.weights, ownerUid: tutor.uid, ownerName: tutor.name.slice(0, 120), semester: x.u.semester, unitCode: x.u.code })
+            .synced.catch((err) => toast.show(friendlyError(err)));
+        }
+        for (const sh of x.give) saveExamSheetDetails(org.id, sh.id, { ownerUid: tutor.uid, ownerName: tutor.name.slice(0, 120), teacherName: tutor.name.slice(0, 120) }).catch((err) => toast.show(friendlyError(err)));
+      }
+      void logExam(org.id, { action: 'setup', cohort, sheetId: null, detail: `Alphonse's units given to ${tutor.name}: ${todo.map((x) => `${x.u.code}${x.create ? ' (new)' : ''}`).join(', ')}`.slice(0, 500), byName: a.myName });
+      toast.show(`${tutor.name} now has ${todo.length === 1 ? 'this unit' : 'these units'} in ${cohort}. Marks already keyed in are kept.`);
+    } finally { setBusy(false); }
+  }
+  return (
+    <section className="card stack">
+      <h2>{tutor.name}'s units · {cohort}</h2>
+      <p className="muted small">He teaches these for every student. Until they are his, they don't show in his classes.</p>
+      <ul className="small">
+        {todo.map((x) => <li key={unitKey(x.u)}>{x.u.code} · {unitLabel(x.u)} · Semester {x.u.semester === 1 ? 'I' : 'II'}: {x.create ? 'not set up yet' : `now with ${x.give.map((sh) => sh.teacherName || sh.ownerName || 'no one').join(', ')}`}</li>)}
+      </ul>
+      <button type="button" className="btn btn-primary align-start" disabled={busy} onClick={run}>Give them to {tutor.name}</button>
     </section>
   );
 }
@@ -1058,6 +1129,7 @@ function Setup({ org, cohort, cohorts, order, closed, info, sheets, students, co
         <select value={pick} onChange={(e) => onSection(e.target.value as Section)}>{sections.map(([k, text]) => <option key={k} value={k}>{text}</option>)}</select>
       </label>
       {pick === 'courses' && <>
+        <AlphonseUnits org={org} cohort={cohort} closed={closed} sheets={sheets} />
         {!closed && <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} />}
         <CourseSetup org={org} cohort={cohort} closed={closed} sheets={sheets} students={students} courses={courses} courseList={courseList} />
       </>}
@@ -1453,6 +1525,7 @@ function Grading({ org }: { org: Organization }) {
   const { settings, exists } = useExamSettings(org.id);
   const [f, setF] = useState<ExamSettings | null>(null);
   const v = f ?? settings;
+  const { trainers: headChoices } = useExamTrainers(org.id);
   const band = (i: number, k: keyof GradeBand, val: string) => setF({ ...v, bands: v.bands.map((b, j) => (j === i ? { ...b, [k]: k === 'min' ? Number(val) : val } : b)) });
   function save() {
     if (!(v.passMark >= 0 && v.passMark <= 100)) return toast.show('The pass mark is a percentage from 0 to 100.');
@@ -1495,11 +1568,20 @@ function Grading({ org }: { org: Organization }) {
         <summary>Heads of Department (printed under "Prepared by" on transcripts)</summary>
         <div className="form-grid">
           {UNIT_DEPTS.map((d) => (
-            <label key={d} className="field"><span>Head, {UNIT_DEPT_NAMES[d]}</span>
-              <input value={departmentHead(v.departmentHeads, d)} maxLength={120} onChange={(e) => setF({ ...v, departmentHeads: { ...Object.fromEntries(UNIT_DEPTS.map((x) => [x, departmentHead(v.departmentHeads, x)])), [d]: e.target.value } })} />
-            </label>
+            <div key={d} className="stack">
+              <label className="field"><span>Head, {UNIT_DEPT_NAMES[d]} (name as printed)</span>
+                <input value={departmentHead(v.departmentHeads, d)} maxLength={120} onChange={(e) => setF({ ...v, departmentHeads: { ...Object.fromEntries(UNIT_DEPTS.map((x) => [x, departmentHead(v.departmentHeads, x)])), [d]: e.target.value } })} />
+              </label>
+              <label className="field"><span>Their account (makes this department's transcripts)</span>
+                <select value={v.departmentHeadUids?.[d] ?? ''} onChange={(e) => setF({ ...v, departmentHeadUids: { ...(v.departmentHeadUids ?? {}), [d]: e.target.value } })}>
+                  <option value="">No one</option>
+                  {headChoices.map((t) => <option key={t.uid} value={t.uid}>{t.name}</option>)}
+                </select>
+              </label>
+            </div>
           ))}
         </div>
+        <p className="muted small">A Head sees a Transcripts button on My classes, for their own department's students only.</p>
       </details>
       <div className="row-actions"><button type="button" className="btn btn-primary" disabled={!f} onClick={save}>Save grading</button>{f && <button type="button" className="btn btn-quiet" onClick={() => setF(null)}>Cancel</button>}</div>
     </section>

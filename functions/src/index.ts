@@ -18,6 +18,7 @@ export { pettyBinSign } from './pettyBin.js';
 export { examNotify, listExamTrainers } from './exams.js';
 export { certificateFile } from './certificates.js';
 export { verifyTranscript } from './examVerify.js';
+export { departmentTranscripts } from './deptTranscripts.js';
 export { attachmentFile } from './attachmentFiles.js';
 export { timetableOptions, onExamTimetableWritten } from './timetables.js';
 export { rosterOnStudent, rosterOnPerson } from './rosters.js';

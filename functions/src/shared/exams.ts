@@ -102,6 +102,8 @@ export interface ExamSettings {
   registrarName?: string;
   /** Heads of Department by units-list department (it, fashion, …), printed under "Prepared by" (Andy, 2026-12-28, 7A). */
   departmentHeads?: Record<string, string>;
+  /** Each department's Head as an account (dept → uid): they make their own department's transcripts (Andy, 2026-12-28, 8A). */
+  departmentHeadUids?: Record<string, string>;
   /** ADIA's one weighting for every course (Andy, 2026-10-24); trainers cannot change it. */
   weights: ExamWeights;
   /** ADIA's course list (Andy, 2026-10-25): every programme's courses, set once; a new cohort gets them in one step. Absent until first saved. */

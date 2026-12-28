@@ -261,8 +261,7 @@ function TextCell({ value, onSave, placeholder, label, disabled, check }: { valu
  * PROVISIONAL until the principal approves every result.
  */
 export function TranscriptsView(p: Common & { dates: string; pick: string; onPick: (id: string) => void; intakeStart: (courseId: string) => string | null; graduationDate: string | null }) {
-  const { org, cohort, label, attendance, today, dates, pick, onPick, intakeStart, graduationDate } = p;
-  const toast = useToast();
+  const { org, cohort } = p;
   const a = useExamAccess();
   const { rows, settings } = useCohortRows(p);
   const { registers } = useExamRegisters(org.id, cohort);
@@ -276,6 +275,33 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
     const line = r ? nitaTranscriptLine(r, nita.releases.find((x) => x.id === r.releaseId)?.sitting ?? '') : '';
     return line || nitaLineFor(id, registers as ExamRegister[]);
   };
+  return (
+    <TranscriptsBoard {...p} rows={rows} settings={settings} nitaLine={nitaLine} attachments={attachments} notes={notes} issued={issued}
+      issue={(list, year) => issueTranscripts(org.id, list, year)}
+      saveNote={(studentId, exists, note) => saveTranscriptNote(org.id, cohort, studentId, exists, note, a.myName)} />
+  );
+}
+
+export interface IssuedTranscript { id: string; studentId: string; serial: string; n: number; fingerprint: string; issuedOn: string }
+interface BoardProps {
+  org: Organization; cohort: string; label: string; attendance: Record<string, number | null>; today: string; courseName: (id: string) => string;
+  dates: string; pick: string; onPick: (id: string) => void; intakeStart: (courseId: string) => string | null; graduationDate: string | null;
+  rows: Row[]; settings: ExamSettings; nitaLine: (id: string) => string; attachments: Record<string, { assessed?: boolean; mark?: number | null } | undefined>;
+  notes: Record<string, TranscriptNote | undefined>; issued: IssuedTranscript[];
+  issue: (list: NewTranscript[], year: number) => Promise<{ token: string; serial: string }[]>;
+  saveNote: (studentId: string, exists: boolean, note: TranscriptNote) => Promise<unknown>;
+  heading?: string;
+}
+
+/**
+ * The transcripts of a cohort, for the principal (all students) or a Head of Department (their own, Andy,
+ * 2026-12-28, 8A): pick one student or the whole cohort; each transcript is made when Print or Download is
+ * pressed and gets a serial number and QR check code.
+ */
+export function TranscriptsBoard(p: BoardProps) {
+  const { org, cohort, label, attendance, today, dates, pick, onPick, intakeStart, graduationDate, rows, settings, nitaLine, attachments, notes, issued } = p;
+  const toast = useToast();
+  const a = useExamAccess();
   const [busy, setBusy] = useState<'' | 'print' | 'download'>('');
   const chosen = pick === 'all' ? null : rows.find((r) => r.key === pick) ?? rows[0] ?? null;
   const shown = chosen ?? rows[0] ?? null;
@@ -286,7 +312,7 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
     return {
       name: r.name, admissionNo: r.admissionNo, programme: r.programme, cohort: label, semesters: r.sems, final: r.final, printed: r.printed, notes: r.notes,
       attendance: attendance[r.key] ?? null, nita: nitaLine(r.key), dates, provisional, issuedOn: formatDateKey(today),
-      attachment: attachmentLine(attachments[r.key], settings),
+      attachment: attachmentLine(attachments[r.key] as never, settings),
       ...adiaLayout(r, settings, p.courseName, intakeStart(r.courseId), graduationDate, today),
       note: noteForPrint(notes[r.key], r.final.complete ? r.final.letter : ''),
     };
@@ -304,10 +330,10 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
     const fps = list.map((r, i) => print(r, ts[i]!));
     const known = new Map(issued.map((x) => [`${x.studentId}|${x.fingerprint}`, x]));
     const need = list.map((r, i) => (known.has(`${r.key}|${fps[i]}`) ? null : i)).filter((i): i is number => i != null);
-    const fresh = await issueTranscripts(org.id, need.map((i): NewTranscript => {
+    const fresh = need.length ? await p.issue(need.map((i): NewTranscript => {
       const r = list[i]!;
       return { studentId: r.key, cohort, name: r.name, admissionNo: r.admissionNo, programme: r.programme, finalPoints: r.final.final, finalGrade: r.final.grade, provisional: !!ts[i]!.provisional, fingerprint: fps[i]!.slice(0, 6000), issuedOn: today, issuedByName: a.myName.slice(0, 120) };
-    }), year);
+    }), year) : [];
     const got = new Map(need.map((i, k) => [i, fresh[k]!]));
     return ts.map((t, i) => {
       const old = known.get(`${list[i]!.key}|${fps[i]}`);
@@ -328,7 +354,7 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
   return (
     <section className="stack">
       <section className="card stack">
-        <div className="card-head"><h2>Students transcripts · {cohort}</h2></div>
+        <div className="card-head"><h2>{p.heading ?? 'Students transcripts'} · {cohort}</h2></div>
         {rows.length === 0 ? <p className="muted">No students or results for {cohort} yet.</p> : (
           <div className="field-row exam-tr-pick">
             <label className="field"><span>Student</span>
@@ -343,7 +369,7 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
         )}
         <p className="muted small">Each transcript gets a serial number and a QR code that an employer can scan to check it is genuine. It reads PROVISIONAL until every result is approved and both semesters are in. Each student gets one page, made when you press Print or Download.{pick === 'all' && rows.length ? ` The PDF has one page for each of the ${rows.length} students.` : ''}</p>
       </section>
-      {shown && pick !== 'all' && <RecommendationCard key={shown.key} org={org} cohort={cohort} studentId={shown.key} name={shown.name} letter={shown.final.complete ? shown.final.letter : ''} saved={notes[shown.key] ?? null} byName={a.myName} />}
+      {shown && pick !== 'all' && <RecommendationCard key={shown.key} name={shown.name} letter={shown.final.complete ? shown.final.letter : ''} saved={notes[shown.key] ?? null} onSave={(note) => p.saveNote(shown.key, !!notes[shown.key], note)} />}
       {shown && <TranscriptPaper t={base(shown)} settings={settings} serial={issued.filter((x) => x.studentId === shown.key).sort((x, y) => y.n - x.n)[0]?.serial} />}
     </section>
   );
@@ -369,7 +395,7 @@ function adiaLayout(r: Row, settings: ExamSettings, courseName: (id: string) => 
  * from the grade until one is picked, Progression and Exam eligibility from dropdowns, and the remarks typed
  * once. Printed in section 5 of the transcript.
  */
-function RecommendationCard({ org, cohort, studentId, name, letter, saved, byName }: { org: Organization; cohort: string; studentId: string; name: string; letter: string; saved: TranscriptNote | null; byName: string }) {
+function RecommendationCard({ name, letter, saved, onSave }: { name: string; letter: string; saved: TranscriptNote | null; onSave: (note: TranscriptNote) => Promise<unknown> }) {
   const toast = useToast();
   const start = (): TranscriptNote => ({ ...EMPTY_NOTE, ...(saved ? { performance: saved.performance, progression: saved.progression, eligibility: saved.eligibility, remarks: saved.remarks } : {}) });
   const [v, setV] = useState<TranscriptNote>(start);
@@ -377,7 +403,7 @@ function RecommendationCard({ org, cohort, studentId, name, letter, saved, byNam
   const changed = JSON.stringify(v) !== JSON.stringify(start());
   const suggested = performanceFor(letter);
   function save() {
-    saveTranscriptNote(org.id, cohort, studentId, !!saved, { ...v, remarks: v.remarks.trim() }, byName).then(() => toast.show(`Recommendation saved for ${name}.`), (err) => toast.show(friendlyError(err)));
+    onSave({ ...v, remarks: v.remarks.trim() }).then(() => toast.show(`Recommendation saved for ${name}.`), (err) => toast.show(friendlyError(err)));
   }
   const pick = (label: string, key: 'performance' | 'progression' | 'eligibility', options: readonly string[], blank: string) => (
     <label className="field"><span>{label}</span>
