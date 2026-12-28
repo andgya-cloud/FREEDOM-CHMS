@@ -11,6 +11,7 @@ import { EXAM_COMPONENTS, examSettingsWithDefaults, mergedMarks, type ExamSettin
 import type { ExamResult } from '../../functions/src/shared/examResults';
 import type { ExamCohort } from '../../functions/src/shared/examCohorts';
 import type { ExamRegister, TranscriptRecord } from '../../functions/src/shared/examRegister';
+import type { TranscriptNote } from '../../functions/src/shared/transcriptNotes';
 
 export interface ExamSheetRow extends ExamSheet { submittedAt?: Timestamp | null; updatedAt?: Timestamp }
 export interface ExamLogRow { id: string; action: string; cohort: string; sheetId: string | null; detail: string; byName: string; at?: Timestamp }
@@ -175,6 +176,15 @@ export function useExamRegisters(orgId: string, cohort: string) {
     () => (orgId && cohort && on ? query(col(orgId, 'examRegisters'), where('cohort', '==', cohort)) : null), [orgId, cohort, on]);
   const registers = useMemo(() => q.rows.filter((r) => !r.deletedAt), [q.rows]);
   return { registers, loading: q.loading };
+}
+
+/** The Head of Department's recommendations for a cohort's transcripts (Andy, 2026-12-28, 6A), by student. */
+export function useTranscriptNotes(orgId: string, cohort: string) {
+  const a = useExamAccess();
+  const q = useLiveQuery<TranscriptNote & { id: string; studentId: string; deletedAt?: unknown }>(
+    () => (orgId && cohort && a.canManage ? query(col(orgId, 'examTranscriptNotes'), where('cohort', '==', cohort)) : null), [orgId, cohort, a.canManage]);
+  const byStudent = useMemo(() => Object.fromEntries(q.rows.filter((r) => !r.deletedAt).map((r) => [r.studentId, r])), [q.rows]);
+  return { byStudent, loading: q.loading };
 }
 
 /** The transcripts already printed for a cohort, so an unchanged result keeps its serial number. */

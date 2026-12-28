@@ -29,8 +29,10 @@ export interface UnitItem {
   hours: number | null;
   /** A common unit only these departments take (SBM 101: Hospitality). */
   only?: UnitDept[];
-  /** A common unit these departments do not take (ICT 102: not IT). */
+  /** A common unit these departments do not take. */
   skip?: UnitDept[];
+  /** Names the unit had before, so sheets named the old way still find it ("Word Processing"). */
+  was?: string[];
 }
 
 const u = (code: string, name: string, kind: UnitKind, dept: UnitItem['dept'], semester: 1 | 2, credit: number | null, extra: Partial<UnitItem> = {}): UnitItem =>
@@ -38,7 +40,7 @@ const u = (code: string, name: string, kind: UnitKind, dept: UnitItem['dept'], s
 
 /** From the SEMESTER UNITS list, with credits from the Cohort 2 transcripts. */
 export const ADIA_UNITS: UnitItem[] = [
-  u('ICT 102', 'Information, Communication & Technology', 'unit', 'common', 1, 0.7, { skip: ['it'] }),
+  u('ICT 102', 'Information, Communication & Technology', 'unit', 'common', 1, 0.7),
   u('COM 100', 'Communication Skills', 'unit', 'common', 1, 0.3),
   u('SBM 100', 'Simple Basic Mathematics I', 'unit', 'common', 1, 0.3),
   u('AFLT 100', 'Leadership Skills I', 'unit', 'common', 1, 0.3),
@@ -46,19 +48,19 @@ export const ADIA_UNITS: UnitItem[] = [
   u('LIF 100', 'Life Skills', 'unit', 'common', 2, 0.2),
   u('CCT 100', 'Creative & Critical Thinking', 'unit', 'common', 2, 0.3),
   u('AFLT 101', 'Leadership Skills II', 'unit', 'common', 2, 0.3),
-  u('SBM 101', 'Simple Basic Mathematics II', 'unit', 'common', 2, 0.3, { only: ['hospitality'] }),
+  u('SBM 101', 'Simple Basic Mathematics II', 'unit', 'common', 2, 0.3),
 
-  u('COP 101', 'Basic Computer Operation and File Management', 'unit', 'it', 1, null),
-  u('COP 102', 'Word Processing', 'unit', 'it', 1, null),
-  u('COP 103', 'Spreadsheets', 'unit', 'it', 1, null),
-  u('COP 104', 'Presentation', 'unit', 'it', 1, null),
-  u('COP 105', 'Operating System', 'unit', 'it', 1, null),
+  // Andy's IT list (2026-12-28, 1A): no COP 101; codes and semesters as before, his names for the units.
   u('COP 106', 'Fundamentals of Computing', 'unit', 'it', 1, null),
-  u('COP 107', 'Database Management System', 'unit', 'it', 2, null),
-  u('COP 108', 'Desktop Publishing / Graphic Design', 'unit', 'it', 2, null),
-  u('COP 109', 'Internet and Web Design', 'unit', 'it', 2, null),
+  u('COP 105', 'Operating System', 'unit', 'it', 1, null),
+  u('COP 102', 'Word Processor', 'unit', 'it', 1, null, { was: ['Word Processing'] }),
+  u('COP 103', 'Spreadsheets', 'unit', 'it', 1, null),
+  u('COP 104', 'Presentations – MS PowerPoint', 'unit', 'it', 1, null, { was: ['Presentation', 'Presentations', 'PowerPoint'] }),
+  u('COP 109', 'Internet, Networking and Web Development', 'unit', 'it', 2, null, { was: ['Internet and Web Design'] }),
+  u('COP 108', 'Graphic Design', 'unit', 'it', 2, null, { was: ['Desktop Publishing / Graphic Design', 'Desktop Publishing'] }),
+  u('COP 107', 'Database Systems', 'unit', 'it', 2, null, { was: ['Database Management System', 'Database'] }),
   u('COP 201', 'Multimedia Operations', 'unit', 'it', 2, null),
-  u('ATT 100', 'Industrial Attachment', 'attachment', 'it', 2, 20, { hours: 250 }),
+  u('ATT 100', 'Industrial Attachment', 'attachment', 'it', 2, 20, { hours: 250, was: ['Attachment 1', 'Attachment'] }),
 
   u('DRS 100', 'Dress Making', 'theory', 'fashion', 1, 1.4),
   u('DRS 102', 'Dress Making', 'practical', 'fashion', 1, 12.1),
@@ -126,10 +128,35 @@ export const unitLabel = (x: Pick<UnitItem, 'name' | 'kind'>) => (x.kind === 'th
 /** "DRS 100 · Dress Making (Theory)". */
 export const unitTitle = (x: Pick<UnitItem, 'code' | 'name' | 'kind'>) => `${x.code} · ${unitLabel(x)}`;
 
+/**
+ * Andy's changes of 2026-12-28 (1A 3A 4A) brought into a units list saved before them, where the saved
+ * line is still as the documents had it: ICT 102 and SBM 101 for every department, COP 101 gone, and the
+ * IT units under his names. A line the principal changed is kept as saved.
+ */
+const RENAMED_IT: Record<string, [string, string]> = {
+  'COP 102': ['Word Processing', 'Word Processor'],
+  'COP 104': ['Presentation', 'Presentations – MS PowerPoint'],
+  'COP 107': ['Database Management System', 'Database Systems'],
+  'COP 108': ['Desktop Publishing / Graphic Design', 'Graphic Design'],
+  'COP 109': ['Internet and Web Design', 'Internet, Networking and Web Development'],
+};
+export function updatedUnits(list: UnitItem[]): UnitItem[] {
+  const same = (a?: string[], b?: string[]) => (a ?? []).join() === (b ?? []).join();
+  return list.flatMap((x): UnitItem[] => {
+    const code = normCode(x.code);
+    if (x.dept === 'common' && code === 'ICT 102' && same(x.skip, ['it'])) { const { skip: _s, ...rest } = x; return [rest]; }
+    if (x.dept === 'common' && code === 'SBM 101' && same(x.only, ['hospitality'])) { const { only: _o, ...rest } = x; return [rest]; }
+    if (x.dept === 'it' && code === 'COP 101' && x.name === 'Basic Computer Operation and File Management') return [];
+    const r = x.dept === 'it' ? RENAMED_IT[code] : undefined;
+    if (r && x.name === r[0]) return [{ ...x, name: r[1], was: [r[0]] }];
+    return [x];
+  });
+}
+
 /** The saved units, or ADIA's units from the documents until the principal saves them. */
 export function unitsWithDefaults(saved: unknown): UnitItem[] {
   if (!Array.isArray(saved) || !saved.length) return ADIA_UNITS;
-  const list = saved.filter((x): x is UnitItem => !!x && typeof x === 'object' && typeof (x as UnitItem).code === 'string' && typeof (x as UnitItem).name === 'string');
+  const list = updatedUnits(saved.filter((x): x is UnitItem => !!x && typeof x === 'object' && typeof (x as UnitItem).code === 'string' && typeof (x as UnitItem).name === 'string'));
   // A list saved before a department's units came (Cosmetology, 2026-12-16, 6A) gets that department's
   // units from the documents; a department with any saved unit keeps exactly what was saved.
   const missing = UNIT_DEPTS.filter((d) => !list.some((x) => x.dept === d));
@@ -220,7 +247,7 @@ export function matchUnit(sheet: SheetForUnit, dept: UnitDept | null, units: rea
   const name = words(sheet.courseName);
   const kind: UnitKind | null = /\btheory\b/.test(name) ? 'theory' : /\bpractical/.test(name) ? 'practical' : null;
   const bare = name.replace(/\b(theory|practicals?)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const named = pool.filter((x) => words(x.name) === bare || words(unitLabel(x)) === name);
+  const named = pool.filter((x) => words(x.name) === bare || words(unitLabel(x)) === name || (x.was ?? []).some((w) => words(w) === bare));
   const hit = best(kind ? named.filter((x) => x.kind === kind) : named);
   if (hit) return { unit: hit, how: 'name' };
   // Cosmetology sheets were named before the units list (Andy, 2026-12-16, 5A): "Hair Colour" is COS 204

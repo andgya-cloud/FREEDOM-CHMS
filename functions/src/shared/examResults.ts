@@ -217,7 +217,9 @@ export function printedDiffers(printed: SemesterScore | null | undefined, final:
 
 export interface CourseLine { sheetId: string; courseName: string; teacherName: string; total: number | null; partial: number | null; complete: boolean; approved: boolean; resitUsed: boolean; code: string; credit: number | null;
   /** The unit's name as the documents print it ("Leadership Skills II"), when the sheet is on the units list. */
-  unitName?: string }
+  unitName?: string;
+  /** A common unit every department shares (its sheet has no department), for the transcript's Common units table. */
+  common?: boolean }
 export interface SemesterFromSheets {
   courses: CourseLine[]; points: number | null; partial: number | null; complete: boolean; approved: boolean;
   /** Weighted by credit (true), or the plain average while `missingCredits` units have no credit. */
@@ -241,7 +243,7 @@ export function semesterFromSheets(sheets: readonly SemesterSheet[], student: { 
     const unit = ctx?.unitOf(s, student.courseId) ?? null;
     courses.push({
       sheetId: s.id, courseName: s.courseName, teacherName: s.teacherName, total: u.total, partial: u.partial, complete: u.complete,
-      approved: s.status == null || s.status === 'approved', resitUsed: u.resitUsed, code: unit?.code ?? '', credit: unit?.credit ?? null, ...(unit ? { unitName: unitLabel(unit) } : {}),
+      approved: s.status == null || s.status === 'approved', resitUsed: u.resitUsed, code: unit?.code ?? '', credit: unit?.credit ?? null, ...(unit ? { unitName: unitLabel(unit) } : {}), ...(s.courseId == null ? { common: true } : {}),
     });
   }
   // Units marked elsewhere, such as the Industrial Attachment (Andy, 2026-11-20, Stage 2 2A).

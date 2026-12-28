@@ -3,6 +3,8 @@ import { newPdf } from './givingPdf';
 import { EXAM_COMPONENTS, EXAM_COMPONENT_LABELS, gradeFor, unitTotal, type ExamReport, type ExamSettings, type ExamWeights, type ReportRow, type StudentMarks } from '../../functions/src/shared/exams';
 import { stampPoweredBy } from '../../functions/src/shared/poweredBy';
 import type { CourseLine, FinalResult, SemesterScore } from '../../functions/src/shared/examResults';
+import { UNIT_DEPT_NAMES, normCode, unitsWithDefaults } from '../../functions/src/shared/units';
+import type { TranscriptNote } from '../../functions/src/shared/transcriptNotes';
 
 const NAVY: [number, number, number] = [11, 17, 44];
 const GOLD: [number, number, number] = [210, 167, 75];
@@ -195,8 +197,10 @@ export interface Transcript {
   atc?: string; department?: string; admittedOn?: string; completedOn?: string; graduatedOn?: string;
   /** Hours covered in Semester I and II, and the attachment's hours when it is on the Semester II page. */
   hours?: [number | null, number | null]; attachmentHours?: number | null;
-  /** Printed beside the Registrar line: the date the transcript is printed, "20-11-2026". */
+  /** Printed beside the signatures: the date the transcript is printed, "20-11-2026". */
   printedOn?: string;
+  /** The Individual Student Academic Transcript (Andy, 2026-12-28): course, level, academic year, admission date, who prepares it and section 5. */
+  course?: string; level?: string; academicYear?: string; admissionDate?: string; preparedBy?: string; note?: TranscriptNote;
 }
 
 /** The figure a semester shows: its points, or a running figure while marks are still coming in. */
@@ -207,12 +211,73 @@ export const unitGradeText = (c: Pick<CourseLine, 'total'>, settings: Pick<ExamS
 export const PAST_ONLY_NOTE = 'Unit grades held on the college file.';
 export const SEAL_NOTE = ['This Transcript is issued without any alterations whatsoever and is only valid with the College Seal', 'Any queries relating to this document should be addressed to the Academic Registrar'];
 
+/** One line of a units table on the transcript. */
+export interface TranscriptUnitRow { no: number; code: string; unit: string; semester: string; applicability: string; marks: string; grade: string }
+/** The transcript laid out once, for the PDF and the screen (Andy, 2026-12-28, 5A-7A). */
+export interface TranscriptView {
+  particulars: [string, string][];
+  common: TranscriptUnitRow[];
+  mainTitle: string; mainNote: string; main: TranscriptUnitRow[];
+  summary: { period: string; units: string; average: string; grade: string }[];
+  recommendation: [string, string][];
+  prepared: { name: string; title: string }; approved: { name: string; title: string };
+  grading: string;
+}
+
+const ROMAN = ['I', 'II'];
+const marksText = (c: Pick<CourseLine, 'total' | 'partial' | 'complete'>) => (c.total != null && c.complete ? String(Math.round(c.total)) : c.partial != null ? `(${Math.round(c.partial)})` : '–');
+
+export function transcriptView(t: Transcript, settings: ExamSettings): TranscriptView {
+  const units = unitsWithDefaults(settings.units);
+  const dept = t.department || t.programme;
+  /** "All students", or "Hospitality students only" when the units list keeps a common unit for some. */
+  const applies = (code: string) => {
+    const u = units.find((x) => x.dept === 'common' && normCode(x.code) === normCode(code));
+    return u?.only?.length ? `${u.only.map((d) => UNIT_DEPT_NAMES[d]).join(', ')} students only` : 'All students';
+  };
+  const lines = t.semesters.flatMap((s, si) => s.courses.map((c) => ({ c, si })));
+  const row = ({ c, si }: { c: CourseLine; si: number }, i: number): TranscriptUnitRow => ({
+    no: i + 1, code: c.code || '', unit: c.unitName || c.courseName, semester: ROMAN[si] ?? String(si + 1),
+    applicability: c.common ? applies(c.code) : '', marks: marksText(c), grade: unitGradeText(c, settings),
+  });
+  const common = lines.filter((l) => l.c.common).map(row);
+  const main = lines.filter((l) => !l.c.common).map(row);
+  const done = (s: TranscriptSemester) => s.courses.filter((c) => c.complete).length;
+  const summary = t.semesters.map((s, si) => ({
+    period: `Semester ${ROMAN[si] ?? si + 1}`,
+    units: s.courses.length ? `${done(s)} of ${s.courses.length}` : s.points != null ? PAST_ONLY_NOTE : '–',
+    average: semesterPointsText(s), grade: s.points != null ? s.grade : '',
+  }));
+  const all = t.semesters.reduce((n, s) => n + s.courses.length, 0);
+  summary.push({
+    period: 'Overall', units: all ? `${t.semesters.reduce((n, s) => n + done(s), 0)} of ${all}` : '–',
+    average: t.final.final == null ? '–' : t.final.final.toFixed(2), grade: t.final.complete ? `${t.final.letter} · ${t.final.grade}` : '',
+  });
+  const note = t.note ?? { performance: '', progression: '', eligibility: '', remarks: '' };
+  const bands = [...settings.bands].sort((a, b) => b.min - a.min);
+  return {
+    particulars: [
+      ['Student Name', t.name.toUpperCase()], ['Admission Number', t.admissionNo],
+      ['Course', t.course || t.programme], ['Department', dept],
+      ['Level', t.level || 'Certificate'], ['Academic Year', t.academicYear ?? ''],
+      ['Date of Admission', t.admissionDate ?? ''], ['Transcript Reference', t.serial || t.atc || ''],
+    ],
+    common, main,
+    mainTitle: `${dept.toUpperCase()} MAIN-COURSE UNITS`, mainNote: `For ${dept} students only.`,
+    summary,
+    recommendation: [['Overall Performance', note.performance], ['Academic Progression', note.progression], ['Examination Eligibility', note.eligibility], ['Departmental Remarks', note.remarks]],
+    prepared: { name: t.preparedBy ?? '', title: `Head, ${dept} Department` },
+    approved: { name: settings.registrarName?.trim() || settings.principalName, title: 'Principal / Academic Registrar' },
+    grading: bands.map((b, i) => `${b.grade} ${Math.round(b.min)}-${i === 0 ? 100 : Math.round(bands[i - 1]!.min) - 1}`).join('   '),
+  };
+}
+
 /**
- * Academic transcripts in ADIA's own layout (Andy, 2026-11-20, Stage 2: 1A+B 2A 3A 4A), one A4 page per
- * semester as on the Cohort 2 transcripts: the ATC number, the letterhead, the student's details with
- * cumulative points and Honours, each unit's code, description, credit and grade, the semester's points and
- * award, the grading system, hours covered, the Registrar's line with the date and name, and the seal note.
- * The app adds the serial number and QR check code, and Powered by Insight-IQ.
+ * The Individual Student Academic Transcript (Andy, 2026-12-28, 5A-8A), from his sample, in ADIA's navy and
+ * gold with the crest: 1 student particulars, 2 common units, 3 the department's main-course units, each with
+ * marks out of 100 and the grade, 4 the performance summary, 5 the Head of Department's recommendation and
+ * 6 the authentication lines. One student per page (a second page only when the units run over), with the
+ * serial number and QR check code, PROVISIONAL until every result is approved, and Powered by Insight-IQ.
  */
 export async function transcriptsPdf(opts: { transcripts: Transcript[]; settings: ExamSettings; title: string }): Promise<File> {
   const { transcripts, settings, title } = opts;
@@ -222,127 +287,169 @@ export async function transcriptsPdf(opts: { transcripts: Transcript[]; settings
   const w = pdf.internal.pageSize.getWidth();
   const h = pdf.internal.pageSize.getHeight();
   const img = await crestImage();
-  const L = 20, R = w - 20;
-  const ROMAN = ['I', 'II'];
-  let first = true;
+  const L = 14, R = w - 14;
+  const BOTTOM = h - 33;
+
   transcripts.forEach((t, n) => {
-    t.semesters.forEach((sem, si) => {
-      if (!first) pdf.addPage();
-      first = false;
-      pdf.setTextColor(...NAVY);
-      // The ATC number at the top right, the crest and letterhead in the middle.
-      if (t.atc) { pdf.setFont('times', 'bold'); pdf.setFontSize(11); pdf.text(t.atc, R, 16, { align: 'right' }); }
-      if (img) pdf.addImage(img, 'PNG', w / 2 - 9, 9, 18, 18);
-      pdf.setFont('times', 'bold');
-      pdf.setFontSize(16);
-      pdf.setTextColor(...GOLD);
-      pdf.setCharSpace(3);
-      pdf.text('A D I A', w / 2, 33, { align: 'center' });
-      pdf.setCharSpace(0.8);
-      pdf.setFontSize(9);
-      pdf.text('TRAINING CENTRE', w / 2, 38, { align: 'center' });
-      pdf.setCharSpace(0);
-      pdf.setTextColor(...NAVY);
-      pdf.setFontSize(10);
-      pdf.text('P.O. BOX 22870-00100 NAIROBI', w / 2, 44, { align: 'center' });
-      pdf.setFont('times', 'normal');
-      pdf.setFontSize(9);
-      pdf.text('TEL: +254 105 086 218  —  E-MAIL: info@adiaempowerment.org', w / 2, 49, { align: 'center' });
-      pdf.setFont('times', 'bold');
-      pdf.setFontSize(14);
-      pdf.text('ACADEMIC TRANSCRIPT', w / 2, 59, { align: 'center' });
-
-      // The student's details, two to a line.
-      let y = 69;
-      const field = (label: string, value: string, x: number, width: number) => {
-        pdf.setFont('times', 'bold'); pdf.setFontSize(10.5); pdf.text(`${label}:`, x, y);
-        const lw = pdf.getTextWidth(`${label}:`) + 2;
-        pdf.setFont('times', 'normal'); pdf.text(pdf.splitTextToSize(value || '', width - lw)[0] as string ?? '', x + lw, y);
-      };
-      const mid = w / 2 + 4;
-      field('NAME', t.name.toUpperCase(), L, mid - L - 4); field('ADMISSION NUMBER', t.admissionNo, mid, R - mid); y += 8;
-      field('DEPARTMENT', (t.department || t.programme).toUpperCase(), L, R - L); y += 8;
-      field('ADMITTED ON', t.admittedOn ?? '', L, mid - L - 4); field('COMPLETED ON', t.completedOn ?? '', mid, R - mid); y += 8;
-      field('CUMULATIVE POINTS', t.final.final == null ? '' : t.final.final.toFixed(2), L, mid - L - 4); field('GRADUATED ON', t.graduatedOn ?? '', mid, R - mid); y += 8;
-      field('HONOURS', t.final.complete ? t.final.grade.toUpperCase() : '', L, R - L); y += 5;
-      pdf.setDrawColor(...NAVY); pdf.setLineWidth(0.6); pdf.line(L, y, R, y); y += 7;
-
-      // The semester's units.
-      pdf.setFont('times', 'bold'); pdf.setFontSize(11);
-      pdf.text(`SEMESTER ${ROMAN[si] ?? si + 1}`, L, y); y += 6;
-      const cx = { code: L, desc: L + 26, credit: 150, grade: 176 };
-      pdf.setFontSize(10);
-      pdf.text('CODE', cx.code, y); pdf.text('DESCRIPTION', cx.desc, y); pdf.text('CREDIT', cx.credit, y, { align: 'center' }); pdf.text('GRADE', cx.grade, y, { align: 'center' });
-      y += 7;
-      pdf.setFont('times', 'normal'); pdf.setFontSize(10.5);
-      if (!sem.courses.length) {
-        pdf.text(sem.points != null ? PAST_ONLY_NOTE : 'No results for this semester yet.', cx.desc, y); y += 7;
-      }
-      for (const c of sem.courses) {
-        pdf.text(c.code || '', cx.code, y);
-        pdf.text(pdf.splitTextToSize(c.unitName || c.courseName, cx.credit - cx.desc - 12)[0] as string, cx.desc, y);
-        pdf.text(c.credit == null ? '–' : c.credit.toFixed(1), cx.credit, y, { align: 'center' });
-        pdf.text(unitGradeText(c, settings), cx.grade, y, { align: 'center' });
-        y += 6.6;
-        if (y > h - 92) break;
-      }
-      y += 2;
-      pdf.setFont('times', 'bold'); pdf.setFontSize(10.5);
-      pdf.text(`POINTS: ${semesterPointsText(sem)}`, L, y); y += 6;
-      pdf.text(`AWARD: ${sem.points != null ? sem.grade : ''}`, L, y); y += 6;
-      // NITA and attendance under Semester II (Stage 2, 3A).
-      if (si === t.semesters.length - 1) {
-        const extra = [t.nita ? `NITA: ${t.nita}` : '', t.attendance != null ? `ATTENDANCE: ${Math.round(t.attendance)}%` : ''].filter(Boolean).join('     ');
-        if (extra) { pdf.setFont('times', 'normal'); pdf.setFontSize(10); pdf.text(pdf.splitTextToSize(extra, R - L) as string[], L, y); y += 6; }
-      }
-      pdf.setDrawColor(...NAVY); pdf.setLineWidth(0.6); pdf.line(L, y, R, y); y += 7;
-
-      pdf.setFont('times', 'bold'); pdf.setFontSize(10.5);
-      pdf.text('GRADING SYSTEM:', L, y); y += 5.5;
-      pdf.setFontSize(10);
-      const bands = [...settings.bands].sort((a, b) => b.min - a.min);
-      const gx = (R - L) / Math.max(1, bands.length);
-      bands.forEach((b, i) => pdf.text(`${b.grade}: ${Math.round(b.min)}-${i === 0 ? 100 : Math.round(bands[i - 1]!.min) - 1}%`, L + i * gx, y));
-      y += 9;
-      const hrs = t.hours?.[si];
-      const att = si === 1 && sem.courses.some((c) => c.sheetId === 'attachment') && t.attachmentHours ? ` + ${t.attachmentHours} attachment` : '';
-      pdf.setFontSize(10.5);
-      pdf.text(`HOURS COVERED: ${hrs ?? ''}${hrs != null ? att : ''}`, L, y);
-
-      // The Registrar's line with the date, and the name under it (Stage 2, 1A and B).
-      const sy = h - 62;
-      pdf.setLineDashPattern([1, 1], 0); pdf.setLineWidth(0.3);
-      pdf.line(L, sy, L + 62, sy);
-      pdf.setLineDashPattern([], 0);
-      pdf.setFont('times', 'bold'); pdf.setFontSize(10);
-      pdf.text('Registrar (Academic Affairs)', L, sy + 5);
-      if (settings.registrarName) { pdf.setFont('times', 'normal'); pdf.text(settings.registrarName, L, sy + 10); }
-      pdf.setFont('times', 'bold');
-      pdf.text(t.printedOn ?? '', R, sy - 1.5, { align: 'right' });
-      pdf.text('Date', R, sy + 5, { align: 'right' });
-      pdf.setFont('times', 'bold'); pdf.setFontSize(9.5);
-      pdf.text(SEAL_NOTE[0]!, w / 2, sy + 18, { align: 'center' });
-      pdf.text(SEAL_NOTE[1]!, w / 2, sy + 23, { align: 'center' });
-
-      // The app's check code and serial.
-      pdf.setDrawColor(...GREY); pdf.setLineWidth(0.2); pdf.line(L, h - 33, R, h - 33);
-      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7.5); pdf.setTextColor(...GREY);
-      const pageNo = `Page ${si + 1} of ${t.semesters.length}`;
+    const v = transcriptView(t, settings);
+    if (n > 0) pdf.addPage();
+    let y = 0;
+    const watermark = () => {
+      if (!t.provisional) return;
+      const G = (pdf as unknown as { GState: new (o: { opacity: number }) => unknown }).GState;
+      const set = (o: number) => (pdf as unknown as { setGState: (g: unknown) => void }).setGState(new G({ opacity: o }));
+      set(0.12);
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(78); pdf.setTextColor(179, 38, 30);
+      pdf.text('PROVISIONAL', w / 2, h / 2 + 20, { align: 'center', angle: 30 });
+      set(1);
+    };
+    const foot = (page: number) => {
+      pdf.setDrawColor(...GOLD); pdf.setLineWidth(0.4); pdf.line(L, h - 30, R, h - 30);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7); pdf.setTextColor(...GREY);
+      const seal = 'Valid only with the College Seal. Any queries about this document go to the Academic Registrar.';
       if (qrs[n]) {
-        pdf.addImage(qrs[n]!, 'PNG', L, h - 30, 16, 16);
-        const how = `Serial ${t.serial} · ${pageNo} · Scan to check this transcript is genuine, or open ${t.verify!.replace(/^https?:\/\//, '').replace(/\/[^/]+$/, '')} and enter ${t.serial} with the admission number.`;
-        pdf.text(pdf.splitTextToSize(how, R - L - 22) as string[], L + 20, h - 25);
-      } else pdf.text(`${pageNo} · Computer-generated transcript`, L, h - 25);
-      if (t.provisional) {
-        // Not final until the principal approves every result.
-        const G = (pdf as unknown as { GState: new (o: { opacity: number }) => unknown }).GState;
-        const set = (o: number) => (pdf as unknown as { setGState: (g: unknown) => void }).setGState(new G({ opacity: o }));
-        set(0.13);
-        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(78); pdf.setTextColor(179, 38, 30);
-        pdf.text('PROVISIONAL', w / 2, h / 2 + 20, { align: 'center', angle: 30 });
-        set(1);
+        pdf.addImage(qrs[n]!, 'PNG', L, h - 28, 15, 15);
+        const how = `Serial ${t.serial} · Page ${page} · Scan to check this transcript is genuine, or open ${t.verify!.replace(/^https?:\/\//, '').replace(/\/[^/]+$/, '')} and enter ${t.serial} with the admission number. ${seal}`;
+        pdf.text(pdf.splitTextToSize(how, R - L - 19) as string[], L + 19, h - 24);
+      } else pdf.text(pdf.splitTextToSize(`Page ${page} · Computer-generated transcript. ${seal}`, R - L) as string[], L, h - 24);
+      watermark();
+    };
+    const head = (first: boolean) => {
+      pdf.setFillColor(...NAVY); pdf.rect(0, 0, w, first ? 29 : 16, 'F');
+      pdf.setFillColor(...GOLD); pdf.rect(0, first ? 29 : 16, w, 1.4, 'F');
+      if (first) {
+        pdf.setFillColor(255, 255, 255); pdf.setDrawColor(...GOLD); pdf.setLineWidth(0.8);
+        pdf.circle(25, 14.5, 10, 'FD');
+        if (img) pdf.addImage(img, 'PNG', 18.5, 8, 13, 13);
+        pdf.setTextColor(255, 255, 255); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(15);
+        pdf.text('ADIA TRAINING CENTRE', 41, 11.5);
+        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7.8); pdf.setTextColor(220, 224, 235);
+        pdf.text('P.O. Box 22870-00100 Nairobi  ·  +254 105 086 218  ·  info@adiaempowerment.org', 41, 16.8);
+        pdf.setTextColor(...GOLD); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setCharSpace(1.1);
+        pdf.text('INDIVIDUAL STUDENT ACADEMIC TRANSCRIPT', 41, 23.5);
+        pdf.setCharSpace(0);
+        y = 37;
+      } else {
+        pdf.setTextColor(255, 255, 255); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10);
+        pdf.text(`ADIA TRAINING CENTRE · ${t.name.toUpperCase()} · ${t.admissionNo} (continued)`, L, 10);
+        y = 24;
       }
+    };
+    let page = 1;
+    head(true);
+    const room = (need: number) => {
+      if (y + need <= BOTTOM) return;
+      foot(page); pdf.addPage(); page += 1; head(false);
+    };
+    const section = (label: string, note?: string) => {
+      room(16);
+      pdf.setFillColor(...NAVY); pdf.rect(L, y - 4, R - L, 5.8, 'F');
+      pdf.setFillColor(...GOLD); pdf.rect(L, y - 4, 1.4, 5.8, 'F');
+      pdf.setTextColor(255, 255, 255); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8.6);
+      pdf.text(label, L + 4, y);
+      if (note) { pdf.setTextColor(...GOLD); pdf.setFont('helvetica', 'italic'); pdf.setFontSize(7.4); pdf.text(note, R - 2, y, { align: 'right' }); }
+      y += 5.6;
+    };
+    /** A table: navy-on-gold header, light rows; columns as [title, x, width, align]. */
+    const table = (cols: [string, number, number, 'left' | 'center'][], rows: string[][]) => {
+      const head = () => {
+        pdf.setFillColor(...GOLD_SOFT); pdf.rect(L, y - 3.3, R - L, 4.8, 'F');
+        pdf.setTextColor(138, 109, 44); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(7.2);
+        cols.forEach(([c, x, cw, a]) => pdf.text(c, a === 'center' ? x + cw / 2 : x + 1.5, y, { align: a }));
+        y += 4.6;
+      };
+      head();
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.2);
+      rows.forEach((r, i) => {
+        if (y + 4.3 > BOTTOM) { room(99); head(); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.2); }
+        if (i % 2 === 1) { pdf.setFillColor(248, 249, 252); pdf.rect(L, y - 3.1, R - L, 4.3, 'F'); }
+        pdf.setTextColor(...INK);
+        cols.forEach(([, x, cw, a], k) => pdf.text(pdf.splitTextToSize(r[k] ?? '', cw - 2)[0] as string ?? '', a === 'center' ? x + cw / 2 : x + 1.5, y, { align: a }));
+        y += 4.3;
+      });
+      pdf.setDrawColor(225, 228, 236); pdf.setLineWidth(0.2); pdf.line(L, y - 2.9, R, y - 2.9);
+      y += 3.2;
+    };
+
+    // 1. Student particulars, two to a line.
+    section('1. STUDENT PARTICULARS');
+    const widths = [62, 42, 36, R - L - 140];
+    v.particulars.forEach(([k, val], i) => {
+      const x = L + widths.slice(0, i % 4).reduce((a, b) => a + b, 0);
+      if (i % 4 === 0 && i > 0) y += 8.6;
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.3); pdf.setTextColor(138, 109, 44);
+      pdf.text(k.toUpperCase(), x + 1.5, y);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.8); pdf.setTextColor(...NAVY);
+      pdf.text(pdf.splitTextToSize(val || '–', widths[i % 4]! - 3)[0] as string, x + 1.5, y + 4);
     });
+    y += 11;
+
+    // 2. Common units.
+    section('2. COMMON UNITS', 'As they apply to this student\'s course');
+    table([['Code', L, 20, 'left'], ['Unit', L + 20, 74, 'left'], ['Semester', L + 94, 20, 'center'], ['Applicability', L + 114, 36, 'left'], ['Marks /100', L + 150, 18, 'center'], ['Grade', L + 168, R - L - 168, 'center']],
+      v.common.length ? v.common.map((r) => [r.code, r.unit, r.semester, r.applicability, r.marks, r.grade]) : [['', 'No common unit results yet.', '', '', '', '']]);
+
+    // 3. The department's own units.
+    section(`3. ${v.mainTitle}`, v.mainNote);
+    table([['No.', L, 10, 'center'], ['Code', L + 10, 20, 'left'], ['Unit', L + 30, 100, 'left'], ['Semester', L + 130, 20, 'center'], ['Marks /100', L + 150, 18, 'center'], ['Grade', L + 168, R - L - 168, 'center']],
+      v.main.length ? v.main.map((r) => [String(r.no), r.code, r.unit, r.semester, r.marks, r.grade]) : [['', '', 'No unit results yet.', '', '', '']]);
+
+    // 4. Performance summary.
+    section('4. ACADEMIC PERFORMANCE SUMMARY');
+    table([['Period', L, 46, 'left'], ['Units completed', L + 46, 50, 'center'], ['Average mark', L + 96, 44, 'center'], ['Grade', L + 140, R - L - 140, 'center']],
+      v.summary.map((r) => [r.period, r.units, r.average, r.grade]));
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7.4); pdf.setTextColor(...GREY);
+    const extra = [t.nita ? `NITA: ${t.nita}` : '', t.attendance != null ? `Attendance: ${Math.round(t.attendance)}%` : '', `Grading: ${v.grading} (D and above passes)`].filter(Boolean).join('   ·   ');
+    pdf.text(pdf.splitTextToSize(extra, R - L) as string[], L, y - 1.5); y += 4.5;
+
+    // 5. Departmental recommendation: three dropdown answers on one line, the remarks under them.
+    section('5. DEPARTMENTAL RECOMMENDATION');
+    room(18);
+    const third = (R - L) / 3;
+    v.recommendation.slice(0, 3).forEach(([k, val], i) => {
+      const x = L + i * third + 1.5;
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.3); pdf.setTextColor(138, 109, 44);
+      pdf.text(k.toUpperCase(), x, y);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.6); pdf.setTextColor(...INK);
+      if (val) pdf.text(pdf.splitTextToSize(val, third - 4)[0] as string, x, y + 4.2);
+      pdf.setDrawColor(200, 204, 214); pdf.setLineWidth(0.2); pdf.setLineDashPattern([0.8, 0.8], 0);
+      pdf.line(x, y + 5.4, x + third - 5, y + 5.4);
+      pdf.setLineDashPattern([], 0);
+    });
+    y += 10;
+    const [rk, rv] = v.recommendation[3]!;
+    const rl = rv ? (pdf.splitTextToSize(rv, R - L - 3) as string[]).slice(0, 3) : [''];
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.3); pdf.setTextColor(138, 109, 44);
+    pdf.text(rk.toUpperCase(), L + 1.5, y);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(8.6); pdf.setTextColor(...INK);
+    if (rv) pdf.text(rl, L + 1.5, y + 4.2);
+    pdf.setDrawColor(200, 204, 214); pdf.setLineWidth(0.2); pdf.setLineDashPattern([0.8, 0.8], 0);
+    pdf.line(L + 1.5, y + 5.4 + (rl.length - 1) * 3.8, R, y + 5.4 + (rl.length - 1) * 3.8);
+    pdf.setLineDashPattern([], 0);
+    y += 12 + (rl.length - 1) * 3.8;
+
+    // 6. Authentication: prepared by, approved by and the stamp, side by side.
+    section('6. AUTHENTICATION');
+    room(24);
+    const col = (x: number, label: string, who: { name: string; title: string }) => {
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.3); pdf.setTextColor(138, 109, 44);
+      pdf.text(label, x, y);
+      pdf.setFontSize(9); pdf.setTextColor(...NAVY);
+      pdf.text(who.name || 'Name: ______________________', x, y + 4.4);
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7.8); pdf.setTextColor(...INK);
+      pdf.text(pdf.splitTextToSize(who.title, third - 4)[0] as string, x, y + 8.4);
+      pdf.text('Signature: ____________________', x, y + 14.5);
+      pdf.text(`Date: ${t.printedOn ?? '____________'}`, x, y + 19.5);
+    };
+    col(L + 1.5, 'PREPARED BY', v.prepared);
+    col(L + third + 1.5, 'APPROVED BY', v.approved);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.3); pdf.setTextColor(138, 109, 44);
+    pdf.text('OFFICIAL STAMP', L + 2 * third + 1.5, y);
+    pdf.setDrawColor(...GOLD); pdf.setLineWidth(0.3); pdf.setLineDashPattern([1, 1], 0);
+    pdf.roundedRect(L + 2 * third + 1.5, y + 1.6, third - 3, 19, 2, 2, 'S');
+    pdf.setLineDashPattern([], 0);
+    y += 22;
+    foot(page);
   });
   stampPoweredBy(pdf);
   const safe = (transcripts.length === 1 ? transcripts[0]!.name : title).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');

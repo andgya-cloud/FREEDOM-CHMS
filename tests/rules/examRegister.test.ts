@@ -62,3 +62,25 @@ describe('transcript serial numbers', () => {
     await assertFails(setDoc(doc(as('principal'), 'organizations/adia/provisionalCertificates/s1'), { orgId: 'adia', studentId: 's1' }));
   });
 });
+
+describe('transcript recommendations', () => {
+  const NOTE = 'organizations/adia/examTranscriptNotes/cohort-4__s1';
+  const note = (uid: string, over: Record<string, unknown> = {}) => ({
+    orgId: 'adia', cohort: 'Cohort 4', studentId: 's1', performance: 'Very good', progression: 'Completed the course', eligibility: 'Eligible for NITA exams', remarks: 'Hard-working', byName: 'Principal', ...created(uid), ...over,
+  });
+  it('are written and read by the principal only', async () => {
+    await assertSucceeds(setDoc(doc(as('principal'), NOTE), note('principal')));
+    await assertSucceeds(updateDoc(doc(as('principal'), NOTE), { remarks: 'Keep it up', ...stamp('principal') }));
+    await assertFails(updateDoc(doc(as('principal'), NOTE), { studentId: 's2', ...stamp('principal') }));
+    await assertFails(updateDoc(doc(as('principal'), NOTE), { remarks: 'x'.repeat(601), ...stamp('principal') }));
+    await assertFails(setDoc(doc(as('trainer'), 'organizations/adia/examTranscriptNotes/cohort-4__s2'), note('trainer', { studentId: 's2' })));
+    await assertFails(getDoc(doc(as('trainer'), NOTE)));
+    await assertFails(getDoc(doc(as('staff'), NOTE)));
+  });
+  it('lets the principal name the Heads of Department in the exam settings', async () => {
+    const SET = 'organizations/adia/examSettings/main';
+    const base = { orgId: 'adia', passMark: 39, bands: [{ min: 0, grade: 'E', remark: '' }], principalName: 'P', principalTitle: 'Principal', directorName: 'D', directorTitle: 'Director' };
+    await assertSucceeds(setDoc(doc(as('principal'), SET), { ...base, departmentHeads: { it: 'A.O. Nyaoro' }, ...created('principal') }));
+    await assertFails(updateDoc(doc(as('trainer'), SET), { departmentHeads: { it: 'Me' }, ...stamp('trainer') }));
+  });
+});

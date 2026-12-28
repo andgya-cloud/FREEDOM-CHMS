@@ -3,6 +3,7 @@ import { db } from '../firebase';
 import { createStamps, updateRecord, updateStamps } from './records';
 import { trackWrite } from './sync';
 import { registerId, transcriptSerial, type ExamRegister, type RegisterEntry, type TranscriptRecord } from '../../functions/src/shared/examRegister';
+import { noteId, type TranscriptNote } from '../../functions/src/shared/transcriptNotes';
 
 const regRef = (orgId: string, id: string) => doc(db, 'organizations', orgId, 'examRegisters', id);
 
@@ -59,4 +60,15 @@ export async function issueTranscripts(orgId: string, list: NewTranscript[], yea
     out.push(...made);
   }
   return out;
+}
+
+/**
+ * Saves the Head of Department's recommendation for one student (Andy, 2026-12-28, 6A). Works offline; the
+ * first save creates the note, later ones change only what was picked.
+ */
+export function saveTranscriptNote(orgId: string, cohort: string, studentId: string, exists: boolean, note: TranscriptNote, byName: string) {
+  const ref = doc(db, 'organizations', orgId, 'examTranscriptNotes', noteId(cohort, studentId));
+  const fields = { performance: note.performance.slice(0, 40), progression: note.progression.slice(0, 80), eligibility: note.eligibility.slice(0, 80), remarks: note.remarks.slice(0, 600), byName: byName.slice(0, 120) };
+  if (exists) return updateRecord(ref, fields);
+  return trackWrite(setDoc(ref, { orgId, cohort, studentId, ...fields, ...createStamps() }));
 }

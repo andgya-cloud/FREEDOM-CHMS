@@ -30,7 +30,8 @@ import { examNoticeText, type ExamNoticeKind } from '../../../functions/src/shar
 import { bandsText, marksSheetPdf, resultSlipsPdf } from '../../lib/examPdf';
 import { MarksUpload, ResultsAndTranscripts, ResultsUpload } from './ExamResults';
 import { UnitsSetup } from './UnitsSetup';
-import { settingsUnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
+import { UNIT_DEPTS, UNIT_DEPT_NAMES, settingsUnitContext, unitDeptOf, unitLabel, unitsMissing, unitsWithDefaults, unitKey, type UnitItem } from '../../../functions/src/shared/units';
+import { departmentHead } from '../../../functions/src/shared/transcriptNotes';
 import { ExamRegisterView, TranscriptsView } from './ExamRegister';
 import { NitaBoard } from './NitaResults';
 import { TIMETABLE_COMMON_COURSES, commonCourseOf, commonDeptId, commonDeptName } from '../../../functions/src/shared/timetable';
@@ -1486,10 +1487,20 @@ function Grading({ org }: { org: Organization }) {
       <div className="form-grid">
         <label className="field"><span>Principal's name</span><input value={v.principalName} onChange={(e) => setF({ ...v, principalName: e.target.value })} /></label>
         <label className="field"><span>Title</span><input value={v.principalTitle} onChange={(e) => setF({ ...v, principalTitle: e.target.value })} /></label>
-        <label className="field"><span>Registrar's name (printed under the Registrar's line on transcripts)</span><input value={v.registrarName ?? ''} maxLength={120} onChange={(e) => setF({ ...v, registrarName: e.target.value })} /></label>
+        <label className="field"><span>Academic Registrar's name (printed under "Approved by" on transcripts; blank: the principal's name)</span><input value={v.registrarName ?? ''} maxLength={120} onChange={(e) => setF({ ...v, registrarName: e.target.value })} /></label>
         <label className="field"><span>Director's name</span><input value={v.directorName} onChange={(e) => setF({ ...v, directorName: e.target.value })} /></label>
         <label className="field"><span>Title</span><input value={v.directorTitle} onChange={(e) => setF({ ...v, directorTitle: e.target.value })} /></label>
       </div>
+      <details>
+        <summary>Heads of Department (printed under "Prepared by" on transcripts)</summary>
+        <div className="form-grid">
+          {UNIT_DEPTS.map((d) => (
+            <label key={d} className="field"><span>Head, {UNIT_DEPT_NAMES[d]}</span>
+              <input value={departmentHead(v.departmentHeads, d)} maxLength={120} onChange={(e) => setF({ ...v, departmentHeads: { ...Object.fromEntries(UNIT_DEPTS.map((x) => [x, departmentHead(v.departmentHeads, x)])), [d]: e.target.value } })} />
+            </label>
+          ))}
+        </div>
+      </details>
       <div className="row-actions"><button type="button" className="btn btn-primary" disabled={!f} onClick={save}>Save grading</button>{f && <button type="button" className="btn btn-quiet" onClick={() => setF(null)}>Cancel</button>}</div>
     </section>
   );

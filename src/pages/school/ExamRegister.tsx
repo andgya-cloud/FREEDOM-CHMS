@@ -4,10 +4,10 @@ import { useNita } from '../../state/useNita';
 import { NITA_PAPER_LABELS, nitaTranscriptLine } from '../../../functions/src/shared/nita';
 import { useToast } from '../../state/ToastContext';
 import { friendlyError } from '../../lib/errors';
-import { useCohortTranscripts, useExamAccess, useExamRegisters, useExamResults, useExamSettings, type ExamSheetRow } from '../../state/useExams';
-import { fillRegister, issueTranscripts, lockRegister, saveRegisterEntry, startExamRegister, type NewTranscript } from '../../lib/examRegisterWrites';
+import { useCohortTranscripts, useExamAccess, useExamRegisters, useExamResults, useExamSettings, useTranscriptNotes, type ExamSheetRow } from '../../state/useExams';
+import { fillRegister, issueTranscripts, lockRegister, saveRegisterEntry, saveTranscriptNote, startExamRegister, type NewTranscript } from '../../lib/examRegisterWrites';
 import { registerPdf, registerWorkbook, type RegisterLine } from '../../lib/examRegisterFiles';
-import { PAST_ONLY_NOTE, SEAL_NOTE, semesterPointsText, transcriptsPdf, unitGradeText, type Transcript } from '../../lib/examPdf';
+import { transcriptView, transcriptsPdf, type Transcript } from '../../lib/examPdf';
 import { downloadFile } from '../../lib/givingPdf';
 import { printFile } from '../../lib/printFile';
 import { logExam } from '../../lib/examWrites';
@@ -22,6 +22,9 @@ import type { Organization } from '../../state/OrgContext';
 import { useAttachments } from '../../state/useAttachments';
 import { attachmentLine } from '../../../functions/src/shared/attachment';
 import { UNIT_DEPT_NAMES, atcNumber, attachmentUnit, dmyDashes, monthYearUpper, semesterHoursWithDefaults, unitDeptOf, unitsWithDefaults } from '../../../functions/src/shared/units';
+import {
+  ELIGIBILITY_OPTIONS, EMPTY_NOTE, PERFORMANCE_OPTIONS, PROGRESSION_OPTIONS, academicYear, departmentHead, noteForPrint, performanceFor, type TranscriptNote,
+} from '../../../functions/src/shared/transcriptNotes';
 
 interface Common {
   org: Organization; cohort: string; label: string; students: ExamStudent[]; sheets: ExamSheetRow[]; courseName: (id: string) => string;
@@ -265,6 +268,7 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
   const { registers } = useExamRegisters(org.id, cohort);
   const { transcripts: issued } = useCohortTranscripts(org.id, cohort);
   const { byStudent: attachments } = useAttachments(org.id);
+  const { byStudent: notes } = useTranscriptNotes(org.id, cohort);
   const nita = useNita(org.id);
   /** The NITA line: from NITA results once a result is in, else from the Exam register. */
   const nitaLine = (id: string) => {
@@ -284,11 +288,14 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
       attendance: attendance[r.key] ?? null, nita: nitaLine(r.key), dates, provisional, issuedOn: formatDateKey(today),
       attachment: attachmentLine(attachments[r.key], settings),
       ...adiaLayout(r, settings, p.courseName, intakeStart(r.courseId), graduationDate, today),
+      note: noteForPrint(notes[r.key], r.final.complete ? r.final.letter : ''),
     };
   };
+  /** The recommendation as it changes the transcript's content (and so its serial number). */
+  const noteText = (t: Transcript) => (t.note && (t.note.performance || t.note.progression || t.note.eligibility || t.note.remarks) ? [t.note.performance, t.note.progression, t.note.eligibility, t.note.remarks].join('|') : '');
   const print = (r: Row, t: Transcript) => transcriptFingerprint({
     semesters: r.sems.map((s) => ({ points: s.points, partial: s.partial, courses: s.courses.map((c) => ({ courseName: c.courseName, total: c.total })) })),
-    finalPoints: r.final.final, finalGrade: r.final.grade, provisional: !!t.provisional, nita: t.nita ?? '', attendance: t.attendance ?? null, attachment: t.attachment,
+    finalPoints: r.final.final, finalGrade: r.final.grade, provisional: !!t.provisional, nita: t.nita ?? '', attendance: t.attendance ?? null, attachment: t.attachment, note: noteText(t),
   });
 
   /** The serial numbers: an unchanged result keeps the one it was given before, a changed one gets the next. */
@@ -334,8 +341,9 @@ export function TranscriptsView(p: Common & { dates: string; pick: string; onPic
             <button type="button" className="btn btn-gold align-end" disabled={!!busy} onClick={() => void run('download')}>{busy === 'download' ? 'Preparing…' : 'Download PDF'}</button>
           </div>
         )}
-        <p className="muted small">Each transcript gets a serial number and a QR code that an employer can scan to check it is genuine. It reads PROVISIONAL until every result is approved and both semesters are in. Each student gets one page per semester, in ADIA's own layout.{pick === 'all' && rows.length ? ` The PDF has ${rows.length * 2} pages for the ${rows.length} students.` : ''}</p>
+        <p className="muted small">Each transcript gets a serial number and a QR code that an employer can scan to check it is genuine. It reads PROVISIONAL until every result is approved and both semesters are in. Each student gets one page, made when you press Print or Download.{pick === 'all' && rows.length ? ` The PDF has one page for each of the ${rows.length} students.` : ''}</p>
       </section>
+      {shown && pick !== 'all' && <RecommendationCard key={shown.key} org={org} cohort={cohort} studentId={shown.key} name={shown.name} letter={shown.final.complete ? shown.final.letter : ''} saved={notes[shown.key] ?? null} byName={a.myName} />}
       {shown && <TranscriptPaper t={base(shown)} settings={settings} serial={issued.filter((x) => x.studentId === shown.key).sort((x, y) => y.n - x.n)[0]?.serial} />}
     </section>
   );
@@ -351,59 +359,100 @@ function adiaLayout(r: Row, settings: ExamSettings, courseName: (id: string) => 
     atc: atcNumber(start), department: dept ? UNIT_DEPT_NAMES[dept] : r.programme, admittedOn: monthYearUpper(start),
     completedOn: monthYearUpper(graduationDate), graduatedOn: graduated ? dmyDashes(graduationDate) : '',
     hours: hours ? [hours[1], hours[2]] : [null, null], attachmentHours: att?.hours ?? null, printedOn: dmyDashes(today),
+    course: r.programme, level: 'Certificate', academicYear: academicYear(start, graduationDate), admissionDate: dmyDashes(start),
+    preparedBy: departmentHead(settings.departmentHeads, dept),
   };
 }
 
-/** The transcript on screen, one page per semester, as it will print (Andy, 2026-11-20, Stage 2). */
+/**
+ * The Head of Department's recommendation for one student (Andy, 2026-12-28, 6A): Overall performance comes
+ * from the grade until one is picked, Progression and Exam eligibility from dropdowns, and the remarks typed
+ * once. Printed in section 5 of the transcript.
+ */
+function RecommendationCard({ org, cohort, studentId, name, letter, saved, byName }: { org: Organization; cohort: string; studentId: string; name: string; letter: string; saved: TranscriptNote | null; byName: string }) {
+  const toast = useToast();
+  const start = (): TranscriptNote => ({ ...EMPTY_NOTE, ...(saved ? { performance: saved.performance, progression: saved.progression, eligibility: saved.eligibility, remarks: saved.remarks } : {}) });
+  const [v, setV] = useState<TranscriptNote>(start);
+  useEffect(() => setV(start()), [saved?.performance, saved?.progression, saved?.eligibility, saved?.remarks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = JSON.stringify(v) !== JSON.stringify(start());
+  const suggested = performanceFor(letter);
+  function save() {
+    saveTranscriptNote(org.id, cohort, studentId, !!saved, { ...v, remarks: v.remarks.trim() }, byName).then(() => toast.show(`Recommendation saved for ${name}.`), (err) => toast.show(friendlyError(err)));
+  }
+  const pick = (label: string, key: 'performance' | 'progression' | 'eligibility', options: readonly string[], blank: string) => (
+    <label className="field"><span>{label}</span>
+      <select value={v[key]} onChange={(e) => setV({ ...v, [key]: e.target.value })}>
+        <option value="">{blank}</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </label>
+  );
+  return (
+    <section className="card stack">
+      <div className="card-head"><h2>Departmental recommendation · {name}</h2></div>
+      <div className="form-grid">
+        {pick('Overall performance', 'performance', PERFORMANCE_OPTIONS, suggested ? `${suggested} (from the grade)` : 'From the grade')}
+        {pick('Academic progression', 'progression', PROGRESSION_OPTIONS, 'Choose…')}
+        {pick('Examination eligibility', 'eligibility', ELIGIBILITY_OPTIONS, 'Choose…')}
+      </div>
+      <label className="field"><span>Departmental remarks</span><textarea rows={2} maxLength={600} value={v.remarks} onChange={(e) => setV({ ...v, remarks: e.target.value })} /></label>
+      <div className="row-actions"><button type="button" className="btn btn-primary" disabled={!changed} onClick={save}>Save recommendation</button>{changed && <button type="button" className="btn btn-quiet" onClick={() => setV(start())}>Cancel</button>}</div>
+    </section>
+  );
+}
+
+/** The transcript on screen, as it will print (Andy, 2026-12-28, 5A): ADIA's navy and gold, sections 1 to 6. */
 function TranscriptPaper({ t, settings, serial }: { t: Transcript; settings: ExamSettings; serial?: string }) {
-  const bands = [...settings.bands].sort((a, b) => b.min - a.min);
+  const v = transcriptView({ ...t, serial: t.serial ?? serial }, settings);
   return (
     <div className="atr-pages">
-      {t.semesters.map((s, si) => {
-        const last = si === t.semesters.length - 1;
-        const hrs = t.hours?.[si];
-        const att = si === 1 && s.courses.some((c) => c.sheetId === 'attachment') && t.attachmentHours ? ` + ${t.attachmentHours} attachment` : '';
-        return (
-          <article key={s.label} className="atr-page" aria-label={`${s.label} transcript for ${t.name}`}>
-            {t.provisional && <div className="transcript-wm" aria-hidden>PROVISIONAL</div>}
-            <div className="atr-top"><span /><img src="/org/adia-crest.png" alt="" className="atr-crest" onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} /><strong>{t.atc}</strong></div>
-            <header className="atr-head">
-              <div className="atr-org">A D I A</div><div className="atr-tc">TRAINING CENTRE</div>
-              <b>P.O. BOX 22870-00100 NAIROBI</b><span>TEL: +254 105 086 218 — E-MAIL: info@adiaempowerment.org</span>
-              <h3>ACADEMIC TRANSCRIPT</h3>
-            </header>
-            <dl className="atr-fields">
-              <div><dt>NAME:</dt><dd>{t.name.toUpperCase()}</dd></div><div><dt>ADMISSION NUMBER:</dt><dd>{t.admissionNo}</dd></div>
-              <div className="full"><dt>DEPARTMENT:</dt><dd>{(t.department || t.programme).toUpperCase()}</dd></div>
-              <div><dt>ADMITTED ON:</dt><dd>{t.admittedOn}</dd></div><div><dt>COMPLETED ON:</dt><dd>{t.completedOn}</dd></div>
-              <div><dt>CUMULATIVE POINTS:</dt><dd>{t.final.final == null ? '' : t.final.final.toFixed(2)}</dd></div><div><dt>GRADUATED ON:</dt><dd>{t.graduatedOn}</dd></div>
-              <div className="full"><dt>HONOURS:</dt><dd>{t.final.complete ? t.final.grade.toUpperCase() : ''}</dd></div>
-            </dl>
-            <hr />
-            <strong>SEMESTER {si === 0 ? 'I' : 'II'}</strong>
-            <div className="atr-table">
-              <table>
-                <thead><tr><th>CODE</th><th>DESCRIPTION</th><th className="c">CREDIT</th><th className="c">GRADE</th></tr></thead>
-                <tbody>
-                  {s.courses.map((c) => <tr key={c.sheetId}><td className="nowrap">{c.code}</td><td>{c.unitName || c.courseName}</td><td className="c">{c.credit == null ? '–' : c.credit.toFixed(1)}</td><td className="c">{unitGradeText(c, settings)}</td></tr>)}
-                  {!s.courses.length && <tr><td /><td colSpan={3}>{s.points != null ? PAST_ONLY_NOTE : 'No results for this semester yet.'}</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="atr-bold">POINTS: {semesterPointsText(s)}<br />AWARD: {s.points != null ? s.grade : ''}</div>
-            {last && (t.nita || t.attendance != null) && <div>{[t.nita ? `NITA: ${t.nita}` : '', t.attendance != null ? `ATTENDANCE: ${Math.round(t.attendance)}%` : ''].filter(Boolean).join('     ')}</div>}
-            <hr />
-            <div className="atr-bold">GRADING SYSTEM:<div className="atr-grades">{bands.map((b, i) => <span key={b.grade}>{b.grade}: {Math.round(b.min)}-{i === 0 ? 100 : Math.round(bands[i - 1]!.min) - 1}%</span>)}</div></div>
-            <div className="atr-bold">HOURS COVERED: {hrs ?? ''}{hrs != null ? att : ''}</div>
-            <div className="atr-sign">
-              <div><span className="atr-line" /><b>Registrar (Academic Affairs)</b>{settings.registrarName && <div>{settings.registrarName}</div>}</div>
-              <div className="atr-date"><b>{t.printedOn}</b><b>Date</b></div>
-            </div>
-            <p className="atr-seal">{SEAL_NOTE[0]}<br />{SEAL_NOTE[1]}</p>
-            <p className="transcript-foot">{serial ? `Serial ${serial} · ` : ''}Page {si + 1} of {t.semesters.length} · QR check code on the PDF · Powered by <strong>Insight-IQ</strong></p>
-          </article>
-        );
-      })}
+      <article className="atr-page ist" aria-label={`Transcript for ${t.name}`}>
+        {t.provisional && <div className="transcript-wm" aria-hidden>PROVISIONAL</div>}
+        <header className="ist-head">
+          <span className="ist-crest"><img src="/org/adia-crest.png" alt="" onError={(e) => { (e.target as HTMLImageElement).style.visibility = 'hidden'; }} /></span>
+          <div>
+            <strong>ADIA TRAINING CENTRE</strong>
+            <span>P.O. Box 22870-00100 Nairobi · +254 105 086 218 · info@adiaempowerment.org</span>
+            <em>INDIVIDUAL STUDENT ACADEMIC TRANSCRIPT</em>
+          </div>
+        </header>
+        <h4 className="ist-sec">1. STUDENT PARTICULARS</h4>
+        <dl className="ist-fields">{v.particulars.map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val || '–'}</dd></div>)}</dl>
+        <h4 className="ist-sec">2. COMMON UNITS</h4>
+        <p className="ist-note">As they apply to this student's course.</p>
+        <div className="atr-table"><table className="ist-table">
+          <thead><tr><th>Code</th><th>Unit</th><th className="c">Semester</th><th>Applicability</th><th className="c">Marks /100</th><th className="c">Grade</th></tr></thead>
+          <tbody>
+            {v.common.map((r) => <tr key={`${r.semester}${r.code}${r.unit}`}><td className="nowrap">{r.code}</td><td>{r.unit}</td><td className="c">{r.semester}</td><td>{r.applicability}</td><td className="c">{r.marks}</td><td className="c">{r.grade}</td></tr>)}
+            {!v.common.length && <tr><td /><td colSpan={5}>No common unit results yet.</td></tr>}
+          </tbody>
+        </table></div>
+        <h4 className="ist-sec">3. {v.mainTitle}</h4>
+        <p className="ist-note">{v.mainNote}</p>
+        <div className="atr-table"><table className="ist-table">
+          <thead><tr><th className="c">No.</th><th>Code</th><th>Unit</th><th className="c">Semester</th><th className="c">Marks /100</th><th className="c">Grade</th></tr></thead>
+          <tbody>
+            {v.main.map((r) => <tr key={r.no}><td className="c">{r.no}</td><td className="nowrap">{r.code}</td><td>{r.unit}</td><td className="c">{r.semester}</td><td className="c">{r.marks}</td><td className="c">{r.grade}</td></tr>)}
+            {!v.main.length && <tr><td /><td colSpan={5}>No unit results yet.</td></tr>}
+          </tbody>
+        </table></div>
+        <h4 className="ist-sec">4. ACADEMIC PERFORMANCE SUMMARY</h4>
+        <div className="atr-table"><table className="ist-table">
+          <thead><tr><th>Period</th><th className="c">Units completed</th><th className="c">Average mark</th><th className="c">Grade</th></tr></thead>
+          <tbody>{v.summary.map((r) => <tr key={r.period}><td>{r.period}</td><td className="c">{r.units}</td><td className="c">{r.average}</td><td className="c">{r.grade}</td></tr>)}</tbody>
+        </table></div>
+        <p className="ist-note">{[t.nita ? `NITA: ${t.nita}` : '', t.attendance != null ? `Attendance: ${Math.round(t.attendance)}%` : '', `Grading: ${v.grading} (D and above passes)`].filter(Boolean).join(' · ')}</p>
+        <h4 className="ist-sec">5. DEPARTMENTAL RECOMMENDATION</h4>
+        <dl className="ist-rec">{v.recommendation.map(([k, val]) => <div key={k}><dt>{k}:</dt><dd>{val}</dd></div>)}</dl>
+        <h4 className="ist-sec">6. AUTHENTICATION</h4>
+        <div className="ist-sign">
+          {([['PREPARED BY', v.prepared], ['APPROVED BY', v.approved]] as const).map(([label, who]) => (
+            <div key={label}><small>{label}</small><b>{who.name || 'Name: ____________________'}</b><span>{who.title}</span><span>Signature: ____________________</span><span>Date: {t.printedOn}</span></div>
+          ))}
+        </div>
+        <div className="ist-stamp">Official Stamp:<span /></div>
+        <p className="transcript-foot">{serial || t.serial ? `Serial ${t.serial ?? serial} · ` : ''}QR check code on the PDF · Valid only with the College Seal · Powered by <strong>Insight-IQ</strong></p>
+      </article>
     </div>
   );
 }

@@ -3217,6 +3217,37 @@ button.tt-slot:hover, .tt-slot.tt-on { border-color: var(--gold, #c99a3c); }
 .atr-date { display: flex; flex-direction: column; align-items: flex-end; }
 .atr-seal { text-align: center; font-weight: 700; font-size: 0.74rem; margin: 6px 0 0; }
 @media (max-width: 560px) { .atr-page { padding: 14px 12px; font-size: 0.8rem; } .atr-fields { grid-template-columns: 1fr; } }
+/* Individual Student Academic Transcript (2026-12-28): ADIA navy and gold. */
+.atr-page.ist { font-family: Helvetica, Arial, sans-serif; padding: 0 0 12px; gap: 6px; }
+.atr-page.ist > :not(.ist-head):not(.transcript-wm) { margin-left: 22px; margin-right: 22px; }
+.ist-head { display: flex; align-items: center; gap: 14px; background: #0b112c; color: #fff; padding: 14px 22px; border-bottom: 4px solid #d2a74b; }
+.ist-head > div { display: flex; flex-direction: column; gap: 2px; }
+.ist-head strong { font-size: 1.15rem; letter-spacing: 0.02em; }
+.ist-head span { color: #dce0eb; font-size: 0.72rem; }
+.ist-head em { font-style: normal; color: #d2a74b; font-weight: 700; letter-spacing: 0.1em; font-size: 0.78rem; margin-top: 3px; }
+.ist-crest { width: 52px; height: 52px; border-radius: 50%; background: #fff; border: 2px solid #d2a74b; display: grid; place-items: center; flex: none; }
+.ist-crest img { width: 40px; height: 40px; object-fit: contain; }
+.ist-sec { margin: 8px 0 0; background: #0b112c; color: #fff; border-left: 5px solid #d2a74b; padding: 4px 10px; font-size: 0.78rem; letter-spacing: 0.04em; }
+.ist-note { margin: 0; color: #6b7280; font-style: italic; font-size: 0.74rem; }
+.ist-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 4px 0 0; }
+.ist-fields dt { color: #8a6d2c; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.ist-fields dd { margin: 0; font-weight: 600; }
+.ist-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.ist-table th { background: #f6ecd4; color: #8a6d2c; text-align: left; padding: 4px 6px; font-size: 0.7rem; }
+.ist-table td { padding: 4px 6px; border-bottom: 1px solid #eceef3; }
+.ist-table .c { text-align: center; }
+.ist-table tbody tr:nth-child(even) td { background: #f8f9fc; }
+.ist-rec { margin: 2px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.ist-rec > div { display: grid; grid-template-columns: 170px 1fr; gap: 8px; }
+.ist-rec dt { font-weight: 700; }
+.ist-rec dd { margin: 0; border-bottom: 1px dotted #c8ccd6; min-height: 1.2em; }
+.ist-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 4px; }
+.ist-sign > div { display: flex; flex-direction: column; gap: 3px; }
+.ist-sign small { color: #8a6d2c; font-weight: 700; font-size: 0.66rem; }
+.ist-stamp { display: flex; align-items: center; gap: 10px; }
+.ist-stamp span { width: 180px; height: 50px; border: 1px dashed #d2a74b; border-radius: 6px; }
+@media (max-width: 560px) { .ist-fields, .ist-sign { grid-template-columns: 1fr; } .ist-rec > div { grid-template-columns: 1fr; } .atr-page.ist > :not(.ist-head):not(.transcript-wm) { margin-left: 10px; margin-right: 10px; } }
+
 
 /* The whole school on one timetable grid (Andy, 2026-11-20, Stage 3). */
 .tt-school td { vertical-align: top; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_EXAM_SETTINGS, DEFAULT_EXAM_WEIGHTS, examSettingsWithDefaults, honoursFor, type ExamSheet } from './exams';
 import { finalResult, semesterFromSheets } from './examResults';
 import {
-  ADIA_UNITS, atcNumber, attachmentUnit, dmyDashes, monthYearUpper, creditPoints, guessUnitDept, matchUnit, normCode, sheetsThatDontFit, unitContext, unitDeptOf, unitProblem, unitsFor, unitsMissing, unitsWithDefaults, type UnitDept,
+  ADIA_UNITS, atcNumber, attachmentUnit, dmyDashes, monthYearUpper, creditPoints, guessUnitDept, matchUnit, normCode, sheetsThatDontFit, unitContext, unitDeptOf, unitProblem, unitsFor, unitsMissing, unitsWithDefaults, type UnitDept, type UnitItem,
 } from './units';
 
 const sheet = (id: string, courseName: string, courseId: string | null, semester: 1 | 2, marks: Record<string, number> = {}, extra: Partial<ExamSheet> = {}): ExamSheet => ({
@@ -22,10 +22,11 @@ describe('units list', () => {
 
   it('lists each department\'s units per semester with the right common units', () => {
     const it1 = unitsFor(ADIA_UNITS, 'it', 1).map((x) => x.code);
-    expect(it1).toEqual(['COP 101', 'COP 102', 'COP 103', 'COP 104', 'COP 105', 'COP 106', 'COM 100', 'SBM 100', 'AFLT 100']);
+    expect(it1).toEqual(['COP 106', 'COP 105', 'COP 102', 'COP 103', 'COP 104', 'ICT 102', 'COM 100', 'SBM 100', 'AFLT 100']);
     expect(unitsFor(ADIA_UNITS, 'fashion', 1).map((x) => x.code)).toContain('ICT 102');
     expect(unitsFor(ADIA_UNITS, 'hospitality', 2).map((x) => x.code)).toContain('SBM 101');
-    expect(unitsFor(ADIA_UNITS, 'fashion', 2).map((x) => x.code)).not.toContain('SBM 101');
+    expect(unitsFor(ADIA_UNITS, 'fashion', 2).map((x) => x.code)).toContain('SBM 101');
+    expect(unitsFor(ADIA_UNITS, 'it', 2).map((x) => x.code)).toEqual(['COP 109', 'COP 108', 'COP 107', 'COP 201', 'ATT 100', 'BUS 100', 'LIF 100', 'CCT 100', 'AFLT 101', 'SBM 101']);
     expect(normCode('cop-101')).toBe('COP 101');
     expect([guessUnitDept('ICT'), guessUnitDept('Fashion and Design'), guessUnitDept('Catering'), guessUnitDept('Beauty Therapy & Cosmetology'), guessUnitDept('Music')]).toEqual(['it', 'fashion', 'hospitality', 'cosmetology', null]);
     expect(unitDeptOf('x', 'Music', { x: 'it' })).toBe('it');
@@ -49,10 +50,14 @@ describe('units list', () => {
       sheet('t', 'Dress Making Theory', 'fd', 2, { f: 80 }), sheet('p', 'Dress Making Practical', 'fd', 2, { f: 60 }),
       sheet('m', 'Basic Mathematics', null, 2, { f: 10, h: 10 }),
     ];
-    const ctx = unitContext(ADIA_UNITS, deptOf);
-    const f = semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx);
+    // Simple Basic Mathematics II is for every department now (Andy, 2026-12-28, 4A); a units list that keeps
+    // it for Hospitality only still leaves it out of the others.
+    const hospOnly = ADIA_UNITS.map((x) => (x.code === 'SBM 101' ? { ...x, only: ['hospitality' as const] } : x));
+    const f = semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, unitContext(hospOnly, deptOf));
     expect(f).toMatchObject({ points: 62.07, weighted: true });
     expect(f.courses.map((c) => c.code)).toEqual(['DRS 103', 'DRS 104']);
+    const ctx = unitContext(ADIA_UNITS, deptOf);
+    expect(semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx).courses.map((c) => [c.code, !!c.common])).toEqual([['DRS 103', false], ['DRS 104', false], ['SBM 101', true]]);
     const h = semesterFromSheets(sheets, { id: 'h', courseId: 'ctr' }, 2, 39, ctx);
     expect(h.courses.map((c) => c.code)).toEqual(['SBM 101']);
   });
@@ -103,11 +108,32 @@ describe('units list', () => {
   });
 
   it('adds Cosmetology to a units list saved before it came, and keeps what was saved', () => {
-    const saved = ADIA_UNITS.filter((x) => x.dept !== 'cosmetology').map((x) => (x.code === 'COP 101' ? { ...x, credit: 2 } : x));
+    const saved = ADIA_UNITS.filter((x) => x.dept !== 'cosmetology').map((x) => (x.code === 'COP 103' ? { ...x, credit: 2 } : x));
     const out = unitsWithDefaults(saved);
     expect(out.filter((x) => x.dept === 'cosmetology')).toHaveLength(17);
-    expect(out.find((x) => x.code === 'COP 101')?.credit).toBe(2);
+    expect(out.find((x) => x.code === 'COP 103')?.credit).toBe(2);
     const edited = [...saved, { ...ADIA_UNITS.find((x) => x.code === 'COS 100')! }];
     expect(unitsWithDefaults(edited).filter((x) => x.dept === 'cosmetology')).toHaveLength(1);
+  });
+
+  it('brings Andy\'s 2026-12-28 IT, ICT and Maths changes into a list saved before them', () => {
+    const old: UnitItem[] = [
+      { code: 'ICT 102', name: 'Information, Communication & Technology', kind: 'unit', dept: 'common', semester: 1, credit: 0.7, hours: null, skip: ['it'] },
+      { code: 'SBM 101', name: 'Simple Basic Mathematics II', kind: 'unit', dept: 'common', semester: 2, credit: 0.3, hours: null, only: ['hospitality'] },
+      { code: 'COP 101', name: 'Basic Computer Operation and File Management', kind: 'unit', dept: 'it', semester: 1, credit: null, hours: null },
+      { code: 'COP 109', name: 'Internet and Web Design', kind: 'unit', dept: 'it', semester: 2, credit: 1.8, hours: null },
+      { code: 'COP 102', name: 'Word Processing (MS Word)', kind: 'unit', dept: 'it', semester: 1, credit: null, hours: null },
+    ];
+    const out = unitsWithDefaults(old);
+    expect(out.find((x) => x.code === 'ICT 102')?.skip).toBeUndefined();
+    expect(out.find((x) => x.code === 'SBM 101')?.only).toBeUndefined();
+    expect(out.some((x) => x.code === 'COP 101')).toBe(false);
+    expect(out.find((x) => x.code === 'COP 109')).toMatchObject({ name: 'Internet, Networking and Web Development', credit: 1.8 });
+    // A name the principal changed stays as saved.
+    expect(out.find((x) => x.code === 'COP 102')?.name).toBe('Word Processing (MS Word)');
+    // Sheets named the old way still find their unit.
+    expect(matchUnit({ courseId: 'ict', courseName: 'Internet and Web Design', semester: 2 }, 'it', out)?.unit.code).toBe('COP 109');
+    expect(matchUnit({ courseId: 'ict', courseName: 'Database Management System', semester: 2 }, 'it', ADIA_UNITS)?.unit.code).toBe('COP 107');
+    expect(matchUnit({ courseId: 'ict', courseName: 'Attachment 1', semester: 2 }, 'it', ADIA_UNITS)?.unit.code).toBe('ATT 100');
   });
 });
