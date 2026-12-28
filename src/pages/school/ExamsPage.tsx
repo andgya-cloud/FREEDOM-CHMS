@@ -479,7 +479,7 @@ function MyClasses({ org, studentsOf, allStudents, courseName, headOf }: { org: 
                 <details key={id} className="card stack exam-dept-course" open>
                   <summary><strong>{UNIT_DEPT_NAMES[dept]}</strong><span className="muted small"> · {courseName(id)} · {ordered.length + (att ? 1 : 0)} units · {done} of {ordered.length} fully marked</span></summary>
                   <ol className="exam-cards exam-unit-cards">
-                    {ordered.map((sh, i) => <li key={sh.id}>{card(sh, `${i + 1}. ${sh.courseName || 'Untitled unit'}`)}</li>)}
+                    {ordered.map((sh, i) => <li key={sh.id}>{card(sh, `${i + 1}. ${ctx.unitOf(sh, id)?.name || sh.courseName || 'Untitled unit'}`)}</li>)}
                     {att && <li><div className="exam-card"><span className="exam-card-head"><strong>{ordered.length + 1}. {att.name}</strong></span><span className="muted small">Semester {att.semester} · marked on the Attachment page</span></div></li>}
                   </ol>
                 </details>
@@ -638,6 +638,7 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
 }) {
   const { trainers } = useExamTrainers(org.id);
   const act = useSheetActions(org);
+  const { settings } = useExamSettings(org.id);
   if (!sheets.length) {
     return closed ? <p className="muted">No courses were set up for {cohort}.</p> : <NewCohortCourses org={org} cohort={cohort} sheets={sheets} courses={courses} courseList={courseList} first onSetup={onSetup} />;
   }
@@ -673,20 +674,27 @@ function Home({ org, cohort, closed, dept, sheets, students, courses, courseList
       {groups.length === 0 && <p className="muted">No courses in this department for {cohort}.</p>}
       {groups.map((g) => {
         const done = g.items.filter((r) => r.sh.status === 'approved').length;
+        // A department on the units list is one course whose units come in the units-list order, numbered
+        // (Andy, 2026-12-28: IT as one course, in the order of his list; 4A for the principal too).
+        const unitDept = g.id && g.id !== 'other' ? unitDeptOf(g.id, courses.find((c) => c.id === g.id)?.name ?? '', settings.unitDepartments) : null;
+        const ctx = unitDept ? settingsUnitContext(settings, (id) => courses.find((c) => c.id === id)?.name ?? '') : null;
+        const at = (c: { items: { sh: ExamSheetRow }[] }) => { const u = ctx?.unitOf(c.items[0].sh, g.id!); const i = u && ctx?.order ? ctx.order(u) : -1; return i < 0 ? 999 : i; };
+        const cards = unitDept ? [...courseCards(g.items)].sort((a, b) => at(a) - at(b)) : courseCards(g.items);
+        const title = unitDept ? `${UNIT_DEPT_NAMES[unitDept]}${UNIT_DEPT_NAMES[unitDept] === g.name ? '' : ` (${g.name})`}` : g.name;
         const needs = g.items.filter((r) => r.sh.status === 'submitted' || r.sh.changeRequest || lateOf(r.sh).length).length;
         return (
           // Each department folds to one line (Andy, 2026-10-25, 2A); picking one department opens it.
           <details key={g.id ?? COMMON} className="card exam-dept" open={!!dept || groups.length === 1}>
             <summary>
-              <strong>{g.name}</strong>
-              <span className="muted small">{courseCards(g.items).length} {courseCards(g.items).length === 1 ? 'course' : 'courses'} · {g.items.length} marks {g.items.length === 1 ? 'sheet' : 'sheets'} · {done} approved · {g.id == null ? students.length : rosterFor(students, g.id).length} students</span>
+              <strong>{title}</strong>
+              <span className="muted small">{cards.length} {unitDept ? (cards.length === 1 ? 'unit' : 'units') : (cards.length === 1 ? 'course' : 'courses')} · {g.items.length} marks {g.items.length === 1 ? 'sheet' : 'sheets'} · {done} approved · {g.id == null ? students.length : rosterFor(students, g.id).length} students</span>
               {needs > 0 && !closed && <span className="badge badge-warn">{needs} need you</span>}
             </summary>
             {/* One card per course, its Semester 1 and Semester 2 marks sheets inside (Andy, 2026-11-20, 1A 4A). */}
             <ul className="exam-list">
-              {courseCards(g.items).map((c) => (
+              {cards.map((c, i) => (
                 <li key={c.key} className="exam-course">
-                  <div className="exam-course-head"><strong>{c.name || 'Untitled'}</strong><span className="muted small">{c.teachers.join(' · ')}</span></div>
+                  <div className="exam-course-head"><strong>{unitDept ? `${i + 1}. ${ctx?.unitOf(c.items[0].sh, g.id!)?.name || c.name || 'Untitled'}` : c.name || 'Untitled'}</strong><span className="muted small">{c.teachers.join(' · ')}</span></div>
                   {c.items.map(({ sh, pct }) => {
                     const l = lateOf(sh)[0];
                     return (

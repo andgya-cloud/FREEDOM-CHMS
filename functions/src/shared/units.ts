@@ -50,15 +50,15 @@ export const ADIA_UNITS: UnitItem[] = [
   u('AFLT 101', 'Leadership Skills II', 'unit', 'common', 2, 0.3),
   u('SBM 101', 'Simple Basic Mathematics II', 'unit', 'common', 2, 0.3),
 
-  // Andy's IT list (2026-12-28, 1A): no COP 101; codes and semesters as before, his names for the units.
+  // Andy's IT list (2026-12-28, 1A), in the order of his handwritten list for Cohort 4 (same day, 2A).
   u('COP 106', 'Fundamentals of Computing', 'unit', 'it', 1, null),
-  u('COP 105', 'Operating System', 'unit', 'it', 1, null),
-  u('COP 102', 'Word Processor', 'unit', 'it', 1, null, { was: ['Word Processing'] }),
-  u('COP 103', 'Spreadsheets', 'unit', 'it', 1, null),
+  u('COP 105', 'Operating Systems', 'unit', 'it', 1, null, { was: ['Operating System'] }),
   u('COP 104', 'Presentations – MS PowerPoint', 'unit', 'it', 1, null, { was: ['Presentation', 'Presentations', 'PowerPoint'] }),
-  u('COP 109', 'Internet, Networking and Web Development', 'unit', 'it', 2, null, { was: ['Internet and Web Design'] }),
-  u('COP 108', 'Graphic Design', 'unit', 'it', 2, null, { was: ['Desktop Publishing / Graphic Design', 'Desktop Publishing'] }),
+  u('COP 103', 'Spreadsheets', 'unit', 'it', 1, null),
+  u('COP 102', 'Word Processor', 'unit', 'it', 1, null, { was: ['Word Processing'] }),
   u('COP 107', 'Database Systems', 'unit', 'it', 2, null, { was: ['Database Management System', 'Database'] }),
+  u('COP 108', 'Graphic Design', 'unit', 'it', 2, null, { was: ['Desktop Publishing / Graphic Design', 'Desktop Publishing'] }),
+  u('COP 109', 'Internet, Networking and Web Development', 'unit', 'it', 2, null, { was: ['Internet and Web Design'] }),
   u('COP 201', 'Multimedia Operations', 'unit', 'it', 2, null),
   u('ATT 100', 'Industrial Attachment', 'attachment', 'it', 2, 20, { hours: 250, was: ['Attachment 1', 'Attachment'] }),
 
@@ -139,10 +139,11 @@ const RENAMED_IT: Record<string, [string, string]> = {
   'COP 107': ['Database Management System', 'Database Systems'],
   'COP 108': ['Desktop Publishing / Graphic Design', 'Graphic Design'],
   'COP 109': ['Internet and Web Design', 'Internet, Networking and Web Development'],
+  'COP 105': ['Operating System', 'Operating Systems'],
 };
 export function updatedUnits(list: UnitItem[]): UnitItem[] {
   const same = (a?: string[], b?: string[]) => (a ?? []).join() === (b ?? []).join();
-  return list.flatMap((x): UnitItem[] => {
+  const out = list.flatMap((x): UnitItem[] => {
     const code = normCode(x.code);
     if (x.dept === 'common' && code === 'ICT 102' && same(x.skip, ['it'])) { const { skip: _s, ...rest } = x; return [rest]; }
     if (x.dept === 'common' && code === 'SBM 101' && same(x.only, ['hospitality'])) { const { only: _o, ...rest } = x; return [rest]; }
@@ -151,6 +152,16 @@ export function updatedUnits(list: UnitItem[]): UnitItem[] {
     if (r && x.name === r[0]) return [{ ...x, name: r[1], was: [r[0]] }];
     return [x];
   });
+  // Andy's order for IT (2026-12-28): where the saved IT units are exactly the default ones, put them in
+  // his order, in the places IT already has in the list.
+  const order = ADIA_UNITS.filter((x) => x.dept === 'it').map((x) => normCode(x.code) + '|' + x.kind);
+  const at = out.map((x, i) => (x.dept === 'it' ? i : -1)).filter((i) => i >= 0);
+  const key = (x: UnitItem) => normCode(x.code) + '|' + x.kind;
+  if (at.length === order.length && [...at.map((i) => key(out[i]))].sort().join() === [...order].sort().join()) {
+    const sorted = at.map((i) => out[i]).sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
+    at.forEach((i, j) => { out[i] = sorted[j]; });
+  }
+  return out;
 }
 
 /** The saved units, or ADIA's units from the documents until the principal saves them. */
@@ -283,6 +294,8 @@ export interface UnitContext {
   unitOf(sheet: SheetForUnit, studentCourseId: string): UnitItem | null;
   creditOf(sheet: SheetForUnit, studentCourseId: string): number | null;
   counts(sheet: SheetForUnit, studentCourseId: string): boolean;
+  /** Where a unit sits in the units list, so documents print units in that order (Andy's IT order). */
+  order?(unit: UnitItem): number;
 }
 export function unitContext(units: readonly UnitItem[], deptOf: (courseId: string) => UnitDept | null): UnitContext {
   const cache = new Map<string, UnitItem | null>();
@@ -294,6 +307,7 @@ export function unitContext(units: readonly UnitItem[], deptOf: (courseId: strin
   };
   return {
     unitOf,
+    order: (unit) => units.indexOf(unit),
     creditOf: (sheet, courseId) => unitOf(sheet, courseId)?.credit ?? null,
     counts: (sheet, courseId) => {
       const unit = unitOf(sheet, courseId);

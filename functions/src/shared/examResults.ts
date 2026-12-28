@@ -246,6 +246,19 @@ export function semesterFromSheets(sheets: readonly SemesterSheet[], student: { 
       approved: s.status == null || s.status === 'approved', resitUsed: u.resitUsed, code: unit?.code ?? '', credit: unit?.credit ?? null, ...(unit ? { unitName: unitLabel(unit) } : {}), ...(s.courseId == null ? { common: true } : {}),
     });
   }
+  // The department's own units first, then the common ones, each in the units-list order (Andy, 2026-12-28:
+  // IT in the order of his list); a sheet not on the list stays where it was among its group.
+  if (ctx?.order) {
+    const rank = (c: CourseLine, i: number) => {
+      const s = mine.find((x) => x.id === c.sheetId);
+      const u = s ? ctx.unitOf(s, student.courseId) : null;
+      const at = u ? ctx.order!(u) : -1;
+      return [c.common ? 1 : 0, at < 0 ? 1e6 + i : at] as const;
+    };
+    const ranked = courses.map((c, i) => ({ c, r: rank(c, i) }));
+    ranked.sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1]);
+    courses.splice(0, courses.length, ...ranked.map((x) => x.c));
+  }
   // Units marked elsewhere, such as the Industrial Attachment (Andy, 2026-11-20, Stage 2 2A).
   if (courses.length) courses.push(...extra);
   const complete = courses.length > 0 && courses.every((c) => c.complete);

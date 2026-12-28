@@ -24,11 +24,11 @@ describe('units list', () => {
 
   it('lists each department\'s units per semester with the right common units', () => {
     const it1 = unitsFor(ADIA_UNITS, 'it', 1).map((x) => x.code);
-    expect(it1).toEqual(['COP 106', 'COP 105', 'COP 102', 'COP 103', 'COP 104', 'ICT 102', 'COM 100', 'SBM 100', 'AFLT 100']);
+    expect(it1).toEqual(['COP 106', 'COP 105', 'COP 104', 'COP 103', 'COP 102', 'ICT 102', 'COM 100', 'SBM 100', 'AFLT 100']);
     expect(unitsFor(ADIA_UNITS, 'fashion', 1).map((x) => x.code)).toContain('ICT 102');
     expect(unitsFor(ADIA_UNITS, 'hospitality', 2).map((x) => x.code)).toContain('SBM 101');
     expect(unitsFor(ADIA_UNITS, 'fashion', 2).map((x) => x.code)).toContain('SBM 101');
-    expect(unitsFor(ADIA_UNITS, 'it', 2).map((x) => x.code)).toEqual(['COP 109', 'COP 108', 'COP 107', 'COP 201', 'ATT 100', 'BUS 100', 'LIF 100', 'CCT 100', 'AFLT 101', 'SBM 101']);
+    expect(unitsFor(ADIA_UNITS, 'it', 2).map((x) => x.code)).toEqual(['COP 107', 'COP 108', 'COP 109', 'COP 201', 'ATT 100', 'BUS 100', 'LIF 100', 'CCT 100', 'AFLT 101', 'SBM 101']);
     expect(normCode('cop-101')).toBe('COP 101');
     expect([guessUnitDept('ICT'), guessUnitDept('Fashion and Design'), guessUnitDept('Catering'), guessUnitDept('Beauty Therapy & Cosmetology'), guessUnitDept('Music')]).toEqual(['it', 'fashion', 'hospitality', 'cosmetology', null]);
     expect(unitDeptOf('x', 'Music', { x: 'it' })).toBe('it');
@@ -62,6 +62,9 @@ describe('units list', () => {
     expect(semesterFromSheets(sheets, { id: 'f', courseId: 'fd' }, 2, 39, ctx).courses.map((c) => [c.code, !!c.common])).toEqual([['DRS 103', false], ['DRS 104', false], ['SBM 101', true]]);
     const h = semesterFromSheets(sheets, { id: 'h', courseId: 'ctr' }, 2, 39, ctx);
     expect(h.courses.map((c) => c.code)).toEqual(['SBM 101']);
+    // IT prints in Andy's order, its own units before the common ones, whatever order the sheets came in.
+    const it = [sheet('m2', 'Basic Mathematics', null, 1, { i: 50 }), sheet('w', 'Word Processor', 'ict', 1, { i: 50 }), sheet('o', 'Operating System', 'ict', 1, { i: 50 }), sheet('fc', 'Fundamentals of Computing', 'ict', 1, { i: 50 })];
+    expect(semesterFromSheets(it, { id: 'i', courseId: 'ict' }, 1, 39, ctx).courses.map((c) => c.code)).toEqual(['COP 106', 'COP 105', 'COP 102', 'SBM 100']);
   });
 
   it('lists the sheets that don\'t fit and the units a cohort is missing', () => {
@@ -137,5 +140,15 @@ describe('units list', () => {
     expect(matchUnit({ courseId: 'ict', courseName: 'Internet and Web Design', semester: 2 }, 'it', out)?.unit.code).toBe('COP 109');
     expect(matchUnit({ courseId: 'ict', courseName: 'Database Management System', semester: 2 }, 'it', ADIA_UNITS)?.unit.code).toBe('COP 107');
     expect(matchUnit({ courseId: 'ict', courseName: 'Attachment 1', semester: 2 }, 'it', ADIA_UNITS)?.unit.code).toBe('ATT 100');
+  });
+  it('puts a saved list\'s IT units in Andy\'s order and renames Operating System', () => {
+    const it = ADIA_UNITS.filter((x) => x.dept === 'it');
+    const old = [...it].reverse().map((x) => (x.code === 'COP 105' ? { ...x, name: 'Operating System', was: undefined } : x));
+    const saved = [...ADIA_UNITS.filter((x) => x.dept !== 'it'), ...old];
+    const out = unitsWithDefaults(saved).filter((x) => x.dept === 'it');
+    expect(out.map((x) => x.code)).toEqual(it.map((x) => x.code));
+    expect(out[1].name).toBe('Operating Systems');
+    const extra = [...saved, { code: 'COP 300', name: 'Extra', kind: 'unit', dept: 'it', semester: 2, credit: null, hours: null }];
+    expect(unitsWithDefaults(extra).filter((x) => x.dept === 'it')[0].code).toBe('ATT 100');
   });
 });
